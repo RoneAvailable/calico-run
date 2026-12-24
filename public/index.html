@@ -17,13 +17,16 @@
   </head>
   <body>
     <noscript>เปิด JavaScript ก่อนถึงจะใช้แอปได้</noscript>
-    <div id="root">
-      <!-- หน้าเปิดระหว่างรอ JavaScript React ล้างทุกอย่างใน #root เองตอนเริ่มวาดหน้าแรก -->
+    <div id="root"></div>
+    <!-- หน้าเปิดทับแอปไว้ App.tsx เอาออกเองเมื่อพร้อม -->
       <div id="splash">
         <style>
           body { margin: 0; }
           #splash {
-            flex: 1;
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            transition: opacity .25s;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -42,13 +45,21 @@
             transform: translate(-50%, -50%) translate(var(--x), var(--y)) rotate(var(--turn));
             animation: splash-spread .9s cubic-bezier(.2, 1.1, .4, 1) backwards;
           }
-          #splash .ginger { fill: #E97F2E; }
-          #splash .soot { fill: #2B2422; }
+          #splash.out { opacity: 0; pointer-events: none; }
+          #splash img.face { width: 126%; margin: -11% -13%; }
+          #splash .ginger { fill: var(--one, #E97F2E); }
+          #splash .soot { fill: var(--two, #2B2422); }
           #splash p { position: relative; margin: 16px 0 0; text-align: center; font: 700 40px/1.5 -apple-system, Thonburi, "Noto Sans Thai", "Leelawadee UI", sans-serif; }
           #splash small { display: block; font-size: 16px; font-weight: 400; color: #75665F; }
           @keyframes splash-pop { from { transform: scale(.7); } }
           @keyframes splash-breathe { to { transform: scale(1.04); } }
           @keyframes splash-spread { from { transform: translate(-50%, -50%) scale(0); } }
+          /* มือถือแนวนอน ชื่อแอปอยู่ชิดขอบล่าง รอยแถวล่างจึงหลบไปสองข้าง */
+          @media (max-height: 620px) and (orientation: landscape) {
+            #splash .low-left { --x: -36vw !important; --y: 35vh !important; }
+            #splash .low-right { --x: 42vw !important; --y: 37vh !important; }
+            #splash .low { --x: -38vw !important; --y: 62vh !important; }
+          }
           @media (prefers-reduced-motion: reduce) {
             #splash .face, #splash .smudge { animation: none; }
           }
@@ -60,9 +71,9 @@
           <svg class="smudge soot" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 43vw; --y: -20vh; --turn: 20deg; width: 46vmin; height: 58vmin; animation-delay: 0.14s"><use href="#smudge-b" /></svg>
           <svg class="smudge ginger" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 31vw; --y: -31vh; --turn: -30deg; width: 22vmin; height: 17vmin; animation-delay: 0.3s"><use href="#smudge-c" /></svg>
           <svg class="smudge soot" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: -58vw; --y: 24vh; --turn: 10deg; width: 54vmin; height: 62vmin; animation-delay: 0.18s"><use href="#smudge-b" /></svg>
-          <svg class="smudge ginger" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: -25vw; --y: 35vh; --turn: 25deg; width: 30vmin; height: 22vmin; animation-delay: 0.32s"><use href="#smudge-a" /></svg>
-          <svg class="smudge ginger" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 34vw; --y: 37vh; --turn: -15deg; width: 78vmin; height: 58vmin; animation-delay: 0.12s"><use href="#smudge-b" /></svg>
-          <svg class="smudge soot" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 4vw; --y: 44vh; --turn: -10deg; width: 34vmin; height: 24vmin; animation-delay: 0.28s"><use href="#smudge-c" /></svg>
+          <svg class="smudge ginger low-left" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: -25vw; --y: max(35vh, 240px); --turn: 25deg; width: 30vmin; height: 22vmin; animation-delay: 0.32s"><use href="#smudge-a" /></svg>
+          <svg class="smudge ginger low-right" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 34vw; --y: max(37vh, min(53vmin + 100px, 320px)); --turn: -15deg; width: 78vmin; height: 58vmin; animation-delay: 0.12s"><use href="#smudge-b" /></svg>
+          <svg class="smudge soot low" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 4vw; --y: 44vh; --turn: -10deg; width: 34vmin; height: 24vmin; animation-delay: 0.28s"><use href="#smudge-c" /></svg>
           <svg class="smudge ginger" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 14vw; --y: -25vh; --turn: 0deg; width: 6vmin; height: 5vmin; animation-delay: 0.4s"><use href="#smudge-a" /></svg>
           <svg class="smudge soot" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: -36vw; --y: -10vh; --turn: 30deg; width: 6vmin; height: 5vmin; animation-delay: 0.44s"><use href="#smudge-b" /></svg>
           <svg class="smudge ginger" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="--x: 40vw; --y: 8vh; --turn: 0deg; width: 7vmin; height: 6vmin; animation-delay: 0.42s"><use href="#smudge-c" /></svg>
@@ -103,6 +114,23 @@
         </div>
         <p>รถด่วน รัน<small>มาวิ่งกับรถด่วน กันเถอะ 🏃🐈💨</small></p>
       </div>
-    </div>
+      <script>
+        // น้องที่เลือกไว้รอบก่อน pets.ts เป็นคนจด
+        try {
+          const pet = JSON.parse(localStorage.getItem('calico:splash'));
+          if (pet && pet.id !== 'rotduan') {
+            const splash = document.getElementById('splash');
+            const face = new Image();
+            face.className = 'face';
+            face.src = 'pets/' + encodeURIComponent(pet.id) + '.svg';
+            splash.querySelector('.face').replaceWith(face);
+            splash.querySelector('small').textContent = 'มาวิ่งกับ' + pet.name + ' กันเถอะ 🏃' + pet.body + '💨';
+            splash.style.setProperty('--one', pet.patch[0]);
+            splash.style.setProperty('--two', pet.patch[1]);
+          }
+        } catch {
+          // อ่านไม่ได้ก็ใช้รถด่วน
+        }
+      </script>
   </body>
 </html>
