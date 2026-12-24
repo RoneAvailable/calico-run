@@ -10,13 +10,14 @@ import { Alert, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import app from './app.json';
 import { CardScreen } from './src/CardScreen';
-import { removeCard } from './src/cardStore';
+import { removeCard, tidyCards } from './src/cardStore';
 import { FeedbackScreen } from './src/FeedbackScreen';
+import { GuideScreen } from './src/GuideScreen';
 import { HomeScreen } from './src/HomeScreen';
 import { FIRST_TRIP, type Trip } from './src/journey';
 import { JourneyScreen } from './src/JourneyScreen';
 import { log } from './src/log';
-import { keepFile } from './src/offlineFiles';
+import { keepApp, keepFile } from './src/offlineFiles';
 import { mood, pet } from './src/pets';
 import { PetScreen } from './src/PetScreen';
 import { ReportScreen } from './src/ReportScreen';
@@ -44,6 +45,7 @@ type Screen =
   | { name: Tab }
   | { name: 'pets' }
   | { name: 'report' }
+  | { name: 'guide'; from: Tab }
   | { name: 'run'; draft: Draft | null }
   | { name: 'card'; run: Run };
 
@@ -83,9 +85,9 @@ function loadAhead() {
   keepFile(face.uri).then((uri) => {
     face.uri = uri; // ทุกหน้าอ่านจากตัวเดียวกันนี้
   });
-  Promise.all([import('html2canvas-pro'), import('./src/cardVideo'), import('./src/places.json')]).catch((error) =>
-    log('โหลดของทำการ์ดล่วงหน้าไม่ได้', error),
-  );
+  Promise.all([import('html2canvas-pro'), import('./src/cardVideo'), import('./src/places.json')])
+    .catch((error) => log('โหลดของทำการ์ดล่วงหน้าไม่ได้', error))
+    .then(keepApp);
 }
 
 const FONTS = {
@@ -144,6 +146,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    tidyCards().then(
+      (count) => count && log('ล้างการ์ดที่ไม่ได้แต่งต่อ', `${count} ใบ`),
+      (error) => log('ล้างการ์ดเก่าได้ไม่ครบ', error),
+    );
+  }, []);
+
+  useEffect(() => {
     if (!ready || Platform.OS !== 'web') return;
     hideSplash();
     loadAhead();
@@ -176,15 +185,20 @@ export default function App() {
     setScreen({ name: 'home' });
   }
 
-  async function remove(run: Run) {
-    try {
-      await deleteRun(run.id);
-      setRuns((all) => all.filter((r) => r.id !== run.id));
-      removeCard(run.id).catch((error) => log('ล้างที่แต่งไว้ไม่ได้', error));
-    } catch (error) {
-      log('ลบรอบไม่สำเร็จ', error);
-      tell(`${mood.cry} ลบไม่สำเร็จ ลองอีกครั้งนะ`);
+  /** รอบไหนลบไม่ได้ก็ยังอยู่ในรายการ รอบอื่นลบต่อจนครบ */
+  async function remove(picked: Run[]) {
+    const gone = new Set<string>();
+    let trouble: unknown; // จดครั้งเดียว พังทุกรอบแล้วบันทึกอื่นจะได้ไม่ถูกดันหาย
+    for (const { id } of picked) await deleteRun(id).then(() => gone.add(id), (error) => (trouble = error));
+    setRuns((all) => all.filter((r) => !gone.has(r.id)));
+    if (trouble) {
+      log('ลบรอบไม่สำเร็จ', trouble);
+      tell(`${mood.cry} ลบได้ ${gone.size} จาก ${picked.length} รอบ ที่เหลือยังอยู่ครบ ลองลบอีกครั้งนะ`);
     }
+    trouble = undefined;
+    // ทีละใบ คนที่เปิดการ์ดระหว่างนี้จะได้ไม่ต้องรอคิวทั้งชุด
+    for (const id of gone) await removeCard(id).catch((error) => (trouble = error));
+    if (trouble) log('ล้างที่แต่งไว้ไม่ได้', trouble);
   }
 
   /** เก็บรอบจากไฟล์สำรอง คืนจำนวนรอบที่ลงเครื่องได้จริง เครื่องเต็มกลางทางก็ยังได้รอบก่อนหน้า */
@@ -227,16 +241,26 @@ export default function App() {
           onStart={() => setScreen({ name: 'run', draft: null })}
           onPets={() => setScreen({ name: 'pets' })}
           onReport={() => setScreen({ name: 'report' })}
+          onGuide={() => setScreen({ name: 'guide', from: 'home' })}
           onOpen={(run) => setScreen({ name: 'card', run })}
           onDelete={remove}
         />
       )}
       {screen.name === 'journey' && <JourneyScreen runs={runs} trip={trip} onTrip={travel} unlocks={UNLOCKS} />}
-      {screen.name === 'feedback' && <FeedbackScreen text={feedback} onText={writeFeedback} runs={runs} onRestore={restore} />}
+      {screen.name === 'feedback' && (
+        <FeedbackScreen
+          text={feedback}
+          onText={writeFeedback}
+          runs={runs}
+          onRestore={restore}
+          onGuide={() => setScreen({ name: 'guide', from: 'feedback' })}
+        />
+      )}
       {screen.name === 'pets' && <PetScreen onBack={() => setScreen({ name: 'home' })} />}
       {screen.name === 'report' && (
         <ReportScreen runs={runs} onBack={() => setScreen({ name: 'home' })} onOpen={(run) => setScreen({ name: 'card', run })} />
       )}
+      {screen.name === 'guide' && <GuideScreen onBack={() => setScreen({ name: screen.from })} />}
       {(screen.name === 'home' || screen.name === 'journey' || screen.name === 'feedback') && (
         <TabBar tab={screen.name} onChange={(name) => setScreen({ name })} />
       )}
