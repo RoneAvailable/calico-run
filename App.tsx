@@ -10,7 +10,7 @@ import { Alert, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import app from './app.json';
 import { CardScreen } from './src/CardScreen';
-import { removeCard, tidyCards } from './src/cardStore';
+import { loadLibrary, removeCard, tidyCards } from './src/cardStore';
 import { FeedbackScreen } from './src/FeedbackScreen';
 import { GuideScreen } from './src/GuideScreen';
 import { HomeScreen } from './src/HomeScreen';
@@ -18,8 +18,9 @@ import { FIRST_TRIP, type Trip } from './src/journey';
 import { JourneyScreen } from './src/JourneyScreen';
 import { log } from './src/log';
 import { keepApp, keepFile } from './src/offlineFiles';
-import { mood, pet } from './src/pets';
+import { mood, pet, READY } from './src/pets';
 import { PetScreen } from './src/PetScreen';
+import { petSticker } from './src/petStickers';
 import { ReportScreen } from './src/ReportScreen';
 import { RunScreen } from './src/RunScreen';
 import {
@@ -85,6 +86,10 @@ function loadAhead() {
   keepFile(face.uri).then((uri) => {
     face.uri = uri; // ทุกหน้าอ่านจากตัวเดียวกันนี้
   });
+  petSticker(pet.id, 'normal').catch(() => {}); // อยู่บนการ์ดใบใหม่ทุกใบ
+  loadLibrary(READY.map((p) => p.id))
+    .then(({ mine }) => Promise.all(mine.flatMap(({ stickers }) => stickers.map((s) => s.kind === 'pet' && petSticker(s.pet, s.face)))))
+    .catch(() => {}); // หน้าการ์ดบอกเองเมื่อน้องมาไม่ครบ
   Promise.all([import('html2canvas-pro'), import('./src/cardVideo'), import('./src/places.json')])
     .catch((error) => log('โหลดของทำการ์ดล่วงหน้าไม่ได้', error))
     .then(keepApp);
@@ -161,6 +166,12 @@ export default function App() {
   function writeFeedback(text: string) {
     setFeedback(text);
     saveFeedbackDraft(text).catch(() => {});
+  }
+
+  /** ฝากข้อความจากหน้าการ์ด ต่อท้ายที่พิมพ์ค้างไว้ คนส่งได้อ่านก่อนส่ง */
+  function draftFeedback(text: string) {
+    if (!feedback.includes(text)) writeFeedback([feedback.trim(), text].filter(Boolean).join('\n\n'));
+    setScreen({ name: 'feedback' });
   }
 
   async function finish(run: Run) {
@@ -252,7 +263,9 @@ export default function App() {
           text={feedback}
           onText={writeFeedback}
           runs={runs}
+          trip={trip}
           onRestore={restore}
+          onTrip={travel}
           onGuide={() => setScreen({ name: 'guide', from: 'feedback' })}
         />
       )}
@@ -268,7 +281,7 @@ export default function App() {
         <RunScreen draft={screen.draft} onFinish={finish} onExit={exitRun} />
       )}
       {screen.name === 'card' && (
-        <CardScreen run={screen.run} runs={runs} trip={trip} onBack={() => setScreen({ name: 'home' })} />
+        <CardScreen run={screen.run} runs={runs} trip={trip} onBack={() => setScreen({ name: 'home' })} onFeedback={draftFeedback} />
       )}
     </SafeAreaProvider>
   );
