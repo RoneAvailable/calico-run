@@ -5,7 +5,7 @@
     <linearGradient id="iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F130F"/><stop offset=".55" stop-color="#4A2A1C"/><stop offset="1" stop-color="#B5713F"/></linearGradient>
     <path id="eye" d="M322 490C318 432 354 398 396 402C438 406 460 442 458 494C456 546 430 574 394 574C354 574 326 546 322 490Z"/>
     <clipPath id="e"><use href="#eye"/></clipPath>
-    <path id="ear" d="M404 196C336 150 226 160 172 232C118 306 96 424 116 532C126 588 178 604 216 566C264 516 292 436 308 358C320 300 348 240 404 196Z"/>
+    <path id="ear" d="M404 196C343 162 244 169 195 223C147 277 127 365 145 445C154 486 201 498 235 470C278 433 303 374 318 316C328 273 354 229 404 196Z"/>
     <clipPath id="ec"><use href="#ear"/></clipPath>
   </defs>
   <use href="#hd" fill="#FBEFD9"/>
@@ -24,7 +24,7 @@
     <path fill="none" stroke="#B98654" stroke-width="10" stroke-linecap="round" d="M340 350C362 330 392 326 416 336"/>
     <ellipse cx="340" cy="626" rx="44" ry="21" fill="#F4908A" opacity=".5"/>
     <use href="#ear" fill="#E8B26C"/>
-    <g clip-path="url(#ec)"><path fill="#CF9048" d="M404 196C330 224 296 292 280 368C262 452 232 528 176 586L300 620L420 300Z"/><path fill="#F5CF97" d="M262 186C186 214 134 320 132 456C160 372 196 268 300 196C288 184 274 182 262 186Z"/></g>
+    <g clip-path="url(#ec)"><path fill="#CF9048" d="M404 196C337 217 307 267 292 323C276 385 249 442 199 485L310 510L418 273Z"/><path fill="#F5CF97" d="M276 189C208 209 161 288 159 388C184 326 217 249 310 196C300 187 287 186 276 189Z"/></g>
     <use href="#ear" fill="none" stroke="#2B2422" stroke-width="14" stroke-linejoin="round"/>
   </g>
   <use href="#side" transform="matrix(-1 0 0 1 1024 0)"/>
