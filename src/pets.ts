@@ -1,5 +1,5 @@
 // ตัวกลางของธีม: เพิ่มน้องหนึ่งตัวแก้ไฟล์นี้ไฟล์เดียว หน้าอื่นอ่านจาก pet กับ color เท่านั้น
-// หน้าแมววาดด้วย scripts/draw-cat-faces.mjs ส่วนรถด่วนกับน้องหมาวาดมือใน assets/pets
+// หน้าแมววาดด้วย scripts/draw-pet-faces.mjs ส่วนรถด่วนกับน้องหมาวาดมือใน assets/pets
 
 type Palette = {
   main: string; // ปุ่มหลัก ต้องอ่านตัวหนังสือสีเข้มบนสีนี้ออก
@@ -44,7 +44,7 @@ export const PETS: Pet[] = [
     kind: 'dog',
     trait: 'หูพับ ยิ้มเก่ง',
     face: require('../assets/pets/peeppeep.png'),
-    edge: 'M512 178C396 178 308 226 280 326C258 408 250 500 262 580C274 662 324 726 388 772C426 800 468 814 512 814C556 814 598 800 636 772C700 726 750 662 762 580C774 500 766 408 744 326C716 226 628 178 512 178ZM404 196C336 150 226 160 172 232C118 306 96 424 116 532C126 588 178 604 216 566C264 516 292 436 308 358C320 300 348 240 404 196ZM620 196C688 150 798 160 852 232C906 306 928 424 908 532C898 588 846 604 808 566C760 516 732 436 716 358C704 300 676 240 620 196ZM472 776L552 776L552 836C552 876 472 876 472 836Z',
+    edge: 'M512 178C396 178 308 226 280 326C258 408 250 500 262 580C274 662 324 726 388 772C426 800 468 814 512 814C556 814 598 800 636 772C700 726 750 662 762 580C774 500 766 408 744 326C716 226 628 178 512 178ZM404 196C343 162 244 169 195 223C147 277 127 365 145 445C154 486 201 498 235 470C278 433 303 374 318 316C328 273 354 229 404 196ZM620 196C681 162 780 169 829 223C877 277 897 365 879 445C870 486 823 498 789 470C746 433 721 374 706 316C696 273 670 229 620 196ZM472 776L552 776L552 836C552 876 472 876 472 836Z',
     paws: ['#FBEFD9', '#FBEFD9'],
     palette: { main: '#E8B26C', patch: ['#E8B26C', '#8E5A4B'], pad: '#F3D3A6', padSoft: '#FCF4E8', eye: '#F7B4AE' },
   },
@@ -62,11 +62,11 @@ export const PETS: Pet[] = [
     id: 'blackbean',
     name: 'แบล็คบีน',
     kind: 'cat',
-    trait: 'ดำทั้งตัว ใส่ถุงเท้าขาว',
+    trait: 'ใส่ทักซิโด้ ถุงเท้าขาว',
     face: require('../assets/pets/blackbean.png'),
     edge: CAT,
     paws: ['#FFFFFF', '#FFFFFF'],
-    palette: { main: '#B9CF3C', patch: ['#B9CF3C', '#3A322F'], pad: '#DDE5B0', padSoft: '#F6F8EA', eye: '#F0F6A0' },
+    palette: { main: '#D3CF4A', patch: ['#D3CF4A', '#3A322F'], pad: '#E9E6B2', padSoft: '#FAF9EA', eye: '#F6F2A6' },
   },
   {
     id: 'chokpok',
@@ -136,17 +136,17 @@ export const PETS: Pet[] = [
     face: require('../assets/pets/chompoo.png'),
     edge: CAT + COLLAR,
     paws: ['#FFFDF8', '#FFFDF8'],
-    palette: { main: '#F7A1B8', patch: ['#F0B27A', '#F27F9F'], pad: '#FBD0DC', padSoft: '#FEF2F5', eye: '#BFE9EC' },
+    palette: { main: '#F7A1B8', patch: ['#F0B27A', '#F27F9F'], pad: '#FBD0DC', padSoft: '#FEF2F5', eye: '#CDE5F4' },
   },
   {
     id: 'pongpaeng',
     name: 'ป๋องแป๋ง',
     kind: 'cat',
-    trait: 'ลายเสือเทา ชอบนอน',
+    trait: 'ลายเสือน้ำตาล ชอบนอน',
     face: require('../assets/pets/pongpaeng.png'),
     edge: CAT,
     paws: ['#FFFFFF', '#FFFFFF'],
-    palette: { main: '#BFAF98', patch: ['#A3927E', '#4F443A'], pad: '#DED4C6', padSoft: '#F8F5F0', eye: '#DDE6A8' },
+    palette: { main: '#CBB495', patch: ['#B39A7C', '#4F443A'], pad: '#E6D8C2', padSoft: '#FAF6EE', eye: '#F3E2A0' },
   },
   {
     id: 'coco',

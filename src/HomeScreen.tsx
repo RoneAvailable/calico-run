@@ -14,12 +14,14 @@ export function HomeScreen({
   runs,
   onStart,
   onPets,
+  onReport,
   onOpen,
   onDelete,
 }: {
   runs: Run[];
   onStart(): void;
   onPets(): void;
+  onReport(): void;
   onOpen(run: Run): void;
   onDelete(run: Run): void;
 }) {
@@ -123,9 +125,22 @@ export function HomeScreen({
               {phone && patches}
               {!beside && hero}
               {!empty && (
-                <Text style={[styles.heading, !beside && styles.headingBelow]} accessibilityRole="header">
-                  รอยเท้าที่ผ่านมา 🐾
-                </Text>
+                <View style={[styles.past, !beside && styles.pastBelow]}>
+                  <View style={styles.headingRow}>
+                    <Text style={styles.heading} accessibilityRole="header">
+                      รอยเท้าที่ผ่านมา 🐾
+                    </Text>
+                    <Pressable
+                      onPress={onReport}
+                      accessibilityRole="button"
+                      accessibilityLabel="ดูรายงานการวิ่ง"
+                      style={({ pressed }) => [styles.report, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.reportText}>📊 ดูรายงาน</Text>
+                    </Pressable>
+                  </View>
+                  <Text style={styles.small}>เซฟไว้แล้ว แตะทำรูปได้อีก ไม่ต้องวิ่งใหม่</Text>
+                </View>
               )}
             </View>
           }
@@ -153,7 +168,7 @@ function RunRow({
 
   function askDelete() {
     const title = `ลบรอบวันที่ ${date} ไหม${sound} ${mood.shock}`;
-    const detail = 'ลบแล้วเอากลับมาไม่ได้ และขบวนรถด่วนจะถอยกลับตามระยะที่หายไปนะ';
+    const detail = 'ลบแล้วเอากลับมาไม่ได้ การ์ดที่แต่งไว้ของรอบนี้ก็หายด้วย และขบวนรถด่วนจะถอยกลับตามระยะที่หายไปนะ';
     if (Platform.OS === 'web') {
       if (window.confirm(`${title}\n${detail}`)) onDelete(run);
       return;
@@ -196,6 +211,7 @@ function RunRow({
             {'   '}
             {formatPace(pace(run.distance, run.activeMs))} นาที/กม.
           </Text>
+          <Text style={styles.make}>ทำรูป 🎨</Text>
         </View>
       </Pressable>
       <Pressable
@@ -259,15 +275,27 @@ const styles = StyleSheet.create({
   startShort: { minHeight: 60, marginTop: 8 },
   startText: { fontFamily: font.textBold, fontSize: 28, lineHeight: 44, color: color.soot },
   pressed: { opacity: 0.7 },
+  past: { marginHorizontal: 20, marginBottom: 4 },
+  pastBelow: { marginTop: 32 },
+  // จอแคบมากชื่อหัวข้อกับปุ่มไม่พอบรรทัดเดียว ปุ่มลงไปบรรทัดใหม่แทนการบีบกัน
+  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+  report: { minHeight: 44, justifyContent: 'center' },
+  reportText: {
+    overflow: 'hidden',
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: color.padSoft,
+    fontFamily: font.textMed,
+    fontSize: 14,
+    lineHeight: 32,
+    color: color.soot,
+  },
   heading: {
-    marginHorizontal: 20,
-    marginBottom: 4,
     fontFamily: font.textBold,
     fontSize: 20,
     lineHeight: 32,
     color: color.soot,
   },
-  headingBelow: { marginTop: 32 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -282,6 +310,18 @@ const styles = StyleSheet.create({
   small: { fontFamily: font.text, fontSize: 15, lineHeight: 24, color: color.ash },
   km: { fontFamily: font.numItalic, fontSize: 36, lineHeight: 42 },
   unit: { fontFamily: font.textMed, fontSize: 16, lineHeight: 42, color: color.soot },
+  make: {
+    alignSelf: 'flex-start',
+    overflow: 'hidden',
+    marginTop: 4,
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    backgroundColor: color.pad,
+    fontFamily: font.textBold,
+    fontSize: 15,
+    lineHeight: 30,
+    color: color.soot,
+  },
   delete: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   deleteText: { fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.ash },
 });

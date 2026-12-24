@@ -16,7 +16,7 @@ const ROW = 76;
 const STUB = 204; // หางตั๋วใต้รอยปรุ
 const THICK = 12; // ความหนาของกระดาษแข็งที่เห็นใต้ขอบ
 
-function Ink({ children, size, face = font.textMed, tint = color.soot }: { children: string; size: number; face?: string; tint?: string }) {
+export function Ink({ children, size, face = font.textMed, tint = color.soot }: { children: string; size: number; face?: string; tint?: string }) {
   return (
     <Text allowFontScaling={false} numberOfLines={1} style={{ fontFamily: face, fontSize: size, lineHeight: size * 1.5, flexShrink: 1, color: tint }}>
       {children}
@@ -35,7 +35,7 @@ function Row({ label, u, children }: { label: string; u: number; children: React
   );
 }
 
-function Stat({ label, value, unit, u }: { label: string; value: string; unit?: string; u: number }) {
+export function Stat({ label, value, unit, u }: { label: string; value: string; unit?: string; u: number }) {
   return (
     <View style={{ width: 268 * u }}>
       <Ink size={28 * u} tint={color.ash}>{label}</Ink>
@@ -50,7 +50,7 @@ function Stat({ label, value, unit, u }: { label: string; value: string; unit?: 
 }
 
 /** นายตรวจเจาะตั๋วหนึ่งรูต่อหนึ่งกิโลเต็ม */
-const Punches = memo(function Punches({ distance, u }: { distance: number; u: number }) {
+export const Punches = memo(function Punches({ distance, u }: { distance: number; u: number }) {
   return Array.from({ length: Math.min(21, Math.floor(distance / 1000)) }, (_, i) => (
     <View key={i} {...motion('pop')} style={{ position: 'absolute', left: (42 + i * 43) * u, bottom: 12 * u }}>
       <Patch index={i} size={40 * u} />
@@ -153,7 +153,7 @@ export function TicketCard({ run, title, place, date, clock, temp, photo, width,
           <Stat label="เพซ" value={formatPace(pace(run.distance, run.activeMs))} unit="/กม." u={u} />
         </View>
         <View {...motion('fade')} style={{ position: 'absolute', right: 48 * u, top: (tear + 102) * u }}>
-          <Ink size={26 * u} tint={color.ash}>โปรดเก็บตั๋วไว้ให้แมวตรวจ</Ink>
+          <Ink size={26 * u} tint={color.ash}>{`โปรดเก็บตั๋วไว้ให้${pet.kind === 'dog' ? 'หมา' : 'แมว'}ตรวจ`}</Ink>
         </View>
         <Punches distance={run.distance} u={u} />
         <View {...motion('pop')} style={{ position: 'absolute', right: 30 * u, top: (tear - 200) * u }}>

@@ -4,6 +4,7 @@ import * as Sharing from 'expo-sharing';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type CSSProperties, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
+  AppState,
   Image,
   Keyboard,
   Linking,
@@ -20,6 +21,8 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import { askTemp, cardDetails, cleanTemp, inline, localInput, SHOW, type Show } from './cardDetails';
+import { dropPhoto, loadDesign, loadPhoto, readDesign, removeCard, saveDesign, savePhoto, type Design, type Framing, type Photo } from './cardStore';
+import { download } from './download';
 import { kmLeft, reached, STATIONS, totalOf } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { Loading } from './Loading';
@@ -33,10 +36,7 @@ import { TEMPLATES, hasRoute, type Template } from './templates';
 import { color, font } from './theme';
 import { formatKm, type Run } from './track';
 
-type Photo = { uri: string; width: number; height: number };
 type Size = { width: number; height: number };
-// x, y คือจุดบนรูป (0-1) ที่อยู่กลางกรอบ ตำแหน่งจึงคงเดิมเมื่อเปลี่ยนแบบการ์ด
-type Framing = { x: number; y: number; zoom: number };
 type Note = { text: string; settings?: true };
 type Kind = 'รูป' | 'วิดีโอ';
 
@@ -49,6 +49,7 @@ const FORMATS = [
 ];
 
 const ASK_LIMIT = 8000; // ms
+const SAVE_AFTER = 400; // ms หลังแก้ครั้งสุดท้าย ลากนิ้วอยู่จึงไม่เขียนทุกเฟรม
 // piece คือสติกเกอร์ที่ชิปนี้คุมเนื้อหาอยู่
 const DETAILS = [
   { name: 'day', label: 'วันที่', piece: 'date' },
@@ -69,20 +70,19 @@ function fit(photo: Photo, box: Size, { x, y, zoom }: Framing) {
   return { width, height, x: clamp(x, halfX, 1 - halfX), y: clamp(y, halfY, 1 - halfY) };
 }
 
-// การ์ดที่แต่งค้างไว้ของแต่ละรอบ กดกลับแล้วเปิดใหม่ยังอยู่ จนกว่าจะปิดแอป
-type Edits = {
-  template: Template;
-  format: (typeof FORMATS)[number];
-  title: string;
-  place: string;
-  stickers: typeof STICKERS;
-  show: Show;
-  when: string;
-  temp: string;
-  photo: Photo | null;
-  framing: Framing;
-};
-const kept = new Map<string, Edits>();
+const blankCard = (run: Run): Design => ({
+  template: TEMPLATES[0].name,
+  format: FORMATS[0].name,
+  title: '',
+  place: '',
+  stickers: STICKERS,
+  show: SHOW,
+  when: localInput(run.startedAt),
+  temp: '',
+  framing: CENTERED,
+});
+
+let warned = false; // บอกเรื่องเก็บที่แต่งไว้ไม่ได้ครั้งเดียวพอ
 
 /** ไฟล์ของตัวทำรูปหายได้ถ้าเว็บเพิ่งอัปเดตหรือเน็ตหลุด ลองซ้ำไม่ช่วย ต้องโหลดหน้าใหม่ */
 const late = <T,>(part: Promise<T>) =>
@@ -209,23 +209,50 @@ function Field({ label, emoji, value, onChange, placeholder }: { label: string; 
   );
 }
 
-export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBack(): void }) {
-  const old = kept.get(run.id);
-  const [template, setTemplate] = useState(old?.template ?? TEMPLATES[0]);
-  const [format, setFormat] = useState(old?.format ?? FORMATS[0]);
-  const [title, setTitle] = useState(old?.title ?? '');
-  const [place, setPlace] = useState(old?.place ?? '');
+type Props = { run: Run; runs: Run[]; onBack(): void };
+
+/** เปิดที่แต่งค้างไว้ของรอบนี้ขึ้นมาก่อน แล้วค่อยให้แต่งต่อ */
+export function CardScreen(props: Props) {
+  const { run, runs } = props;
+  const [old, setOld] = useState<{ design: Design; photo: Photo | null } | null>(null);
+  const [turn, setTurn] = useState(0);
+
+  useEffect(() => {
+    const lost = (error: unknown) => {
+      log('เปิดที่แต่งไว้ไม่ได้', error);
+      return null;
+    };
+    Promise.all([loadDesign(run.id).catch(lost), loadPhoto(run.id).catch(lost)]).then(([text, photo]) => {
+      const usable = TEMPLATES.filter((t) => (t.unlockAt ?? 0) * 1000 <= totalOf(runs));
+      setOld({ design: readDesign(text, blankCard(run), usable.map((t) => t.name), FORMATS.map((f) => f.name)), photo });
+    });
+  }, []);
+
+  function restart() {
+    removeCard(run.id).catch((error) => log('ล้างที่แต่งไว้ไม่ได้', error));
+    setOld({ design: blankCard(run), photo: null });
+    setTurn(turn + 1);
+  }
+
+  return old ? <Editor key={turn} {...props} old={old.design} oldPhoto={old.photo} onRestart={restart} /> : <View style={styles.screen} />;
+}
+
+function Editor({ run, runs, onBack, old, oldPhoto, onRestart }: Props & { old: Design; oldPhoto: Photo | null; onRestart(): void }) {
+  const [template, setTemplate] = useState(TEMPLATES.find((t) => t.name === old.template)!);
+  const [format, setFormat] = useState(FORMATS.find((f) => f.name === old.format)!);
+  const [title, setTitle] = useState(old.title);
+  const [place, setPlace] = useState(old.place);
   const [nearby, setNearby] = useState<Place[]>([]);
-  const [stickers, setStickers] = useState(old?.stickers ?? STICKERS);
-  const [show, setShow] = useState(old?.show ?? SHOW);
+  const [stickers, setStickers] = useState(old.stickers);
+  const [show, setShow] = useState(old.show);
   // เปลี่ยนเฉพาะบนการ์ด รอบที่บันทึกไว้คงเดิม
   const start = localInput(run.startedAt);
-  const [when, setWhen] = useState(old?.when ?? start);
-  const [temp, setTemp] = useState(old?.temp ?? '');
+  const [when, setWhen] = useState(old.when);
+  const [temp, setTemp] = useState(old.temp);
   const [asking, setAsking] = useState(false);
   const fileName = `${pet.id}-run-${start.slice(0, 10)}-${formatKm(run.distance)}km`;
-  const [photo, setPhoto] = useState<Photo | null>(old?.photo ?? null);
-  const [framing, setFraming] = useState(old?.framing ?? CENTERED);
+  const [photo, setPhoto] = useState(oldPhoto);
+  const [framing, setFraming] = useState(old.framing);
   const [box, setBox] = useState<Size | null>(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -235,6 +262,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
   // ไฟล์ที่ทำเสร็จแล้วบนเว็บ รอให้แตะอีกครั้งเพื่อเปิดหน้าต่างแชร์
   const [made, setMade] = useState<{ kind: Kind; file: File } | null>(null);
   const [canFilm, setCanFilm] = useState(false); // เบราว์เซอร์นี้ทำวิดีโอได้
+  const [clearing, setClearing] = useState(false); // กำลังถามก่อนล้างที่แต่งไว้
   const card = useRef<ComponentRef<typeof View>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const stage = useRef<HTMLCanvasElement>(null);
@@ -265,13 +293,28 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
   const shrink = previewWidth / cardWidth;
 
   const edits = useRef(0);
+  const unsaved = useRef<Design | null>(null);
   useEffect(() => {
-    edits.current++;
     setMade(null);
-    kept.set(run.id, { template, format, title, place, stickers, show, when, temp, photo, framing });
+    if (!edits.current++) return; // เพิ่งเปิด ยังไม่ได้แต่งอะไร
+    unsaved.current = { template: template.name, format: format.name, title, place, stickers, show, when, temp, framing };
+    const timer = setTimeout(keep, SAVE_AFTER);
+    return () => clearTimeout(timer);
   }, [template, format, title, place, stickers, show, when, temp, photo, framing]);
 
-  useEffect(() => () => dropAsk(), []);
+  useEffect(() => {
+    // Safari อาจปิดหน้าทิ้งหลังสลับแอปโดยไม่บอกอีก จึงเขียนตั้งแต่ตอนหน้าถูกซ่อน pagehide เผื่อตอนโหลดหน้าใหม่
+    const sub = AppState.addEventListener('change', keep);
+    if (WEB) window.addEventListener('pagehide', keep);
+    return () => {
+      sub.remove();
+      if (WEB) window.removeEventListener('pagehide', keep);
+      keep();
+      dropAsk();
+    };
+  }, []);
+
+  useEffect(() => () => void (photo && dropPhoto(run.id, photo)), [photo]);
 
   useEffect(() => {
     nearbyPlaces(run.points).then(setNearby, (error) => log('เปิดรายชื่อสถานที่ไม่ได้', error));
@@ -337,6 +380,24 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
     AccessibilityInfo.announceForAccessibility(next.text);
   }
 
+  function keep() {
+    const design = unsaved.current;
+    unsaved.current = null;
+    if (design) saveDesign(run.id, design).catch(cannotKeep);
+  }
+
+  function cannotKeep(error: unknown) {
+    log('เก็บที่แต่งไว้ไม่ได้', error);
+    if (warned || !card.current) return;
+    warned = true;
+    tell({ text: `${mood.shock} เก็บที่แต่งไว้ลงเครื่องไม่ได้ ที่ว่างอาจเต็ม แต่งต่อและบันทึกรูปได้ตามปกติ แต่ถ้าปิดแอป ที่แต่งไว้จะหาย (รอบวิ่งยังอยู่)` });
+  }
+
+  function restart() {
+    unsaved.current = null; // ไม่งั้นตอนปิดหน้าเดิมจะเขียนของเก่ากลับลงไป
+    onRestart();
+  }
+
   async function attempt(what: NonNullable<typeof busy>, work: () => Promise<Note | void>, failure: string) {
     setBusy(what);
     setNote(null);
@@ -358,8 +419,10 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
       log('เปิดรูปนี้ไม่ได้', `ขนาด ${width} x ${height}`);
       return { text: `${mood.cry} เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น` };
     }
-    setPhoto({ uri, width, height });
+    const next = { uri, width, height };
+    setPhoto(next);
     setFraming(CENTERED);
+    savePhoto(run.id, next, color.pad).catch(cannotKeep);
   }
 
   const pickPhoto = () =>
@@ -490,10 +553,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
       if (!card.current) return; // กดกลับไประหว่างรอ
       setBusy('รอ');
       if (!navigator.canShare?.({ files: [file] })) {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(file);
-        link.download = file.name;
-        link.click();
+        download(file);
         return { text: `ดาวน์โหลด${kind}แล้ว ${mood.love}` };
       }
       try {
@@ -529,6 +589,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
     temp: !details.temp,
   };
 
+  const saved = <Text style={[styles.small, styles.tip]}>✅ เซฟรอบนี้แล้ว กลับมาทำรูปอีกกี่ใบก็ได้</Text>;
   const arrival = arrived && <Text style={styles.arrived}>🎉 ขบวนรถด่วนถึงสถานี{arrived.name}แล้ว{sound}</Text>;
   const hint = (photo || decorating) && (
     <Text style={[styles.small, styles.tip]}>
@@ -545,6 +606,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
         recording && { pointerEvents: 'none' },
       ]}
     >
+      {!beside && saved}
       {!beside && arrival}
       <View {...pan.panHandlers} style={[styles.preview, { width: previewWidth, height: previewHeight }, WEB && photo && NO_BROWSER_GESTURES]}>
         <View style={{ width: cardWidth, height: cardHeight, transformOrigin: 'top left', transform: [{ scale: shrink }] }}>
@@ -638,7 +700,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
         // บนเว็บคีย์บอร์ดทำให้หน้าเลื่อนเอง ถ้าตั้ง on-drag คีย์บอร์ดจะปิดทันทีที่เปิด
         keyboardDismissMode={WEB ? 'none' : 'on-drag'}
       >
-        {beside ? (arrival || hint) && <View style={styles.group}>{arrival}{hint}</View> : preview}
+        {beside ? <View style={styles.group}>{saved}{arrival}{hint}</View> : preview}
 
         <View style={styles.row}>
           <Button look="soft" label="เลือกรูป" emoji="🖼️" onPress={pickPhoto} disabled={busy !== null} />
@@ -759,6 +821,27 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
                 <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://open-meteo.com/')} style={styles.credit}>
                   <Text style={[styles.small, { textDecorationLine: 'underline' }]}>ข้อมูลอากาศจาก Open-Meteo.com (CC BY 4.0)</Text>
                 </Pressable>
+              </>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.group}>
+          <Text style={[styles.label, styles.inset]}>ล้างการ์ดใบนี้ 🧽</Text>
+          <Text style={[styles.small, styles.inset, clearing && { color: color.soot }]}>
+            {clearing ? `รูปและที่แต่งไว้จะหายหมด (รอบวิ่งไม่หาย) ล้างเลยไหม${sound}` : `อยากได้อีกแบบ เลือกแบบข้างบนได้เลย ไม่ต้องล้าง${sound} · ปุ่มนี้ล้างรูปและที่แต่งไว้ รอบวิ่งยังอยู่ครบ`}
+          </Text>
+          <View style={styles.row}>
+            {/* ปุ่มล้างจริงอยู่คนละฝั่งกับปุ่มแรก แตะเบิ้ลจึงไม่ล้าง */}
+            {clearing ? (
+              <>
+                <Button look="line" label="เก็บไว้" emoji="🐾" onPress={() => setClearing(false)} disabled={false} />
+                <Button look="soft" label="ล้างเลย" emoji="🧽" onPress={restart} disabled={locked} />
+              </>
+            ) : (
+              <>
+                <Button look="soft" label="เริ่มแต่งใหม่" emoji="🧽" onPress={() => setClearing(true)} disabled={locked} />
+                <View style={styles.fill} />
               </>
             )}
           </View>

@@ -3,10 +3,12 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { inline, letters } from './cardDetails';
 import { motion } from './motion';
+import { NewspaperCard } from './NewspaperCard';
 import { Patch } from './Patches';
 import { pet } from './pets';
 import { Picture } from './Picture';
 import { Pin } from './Pin';
+import { PostcardCard } from './PostcardCard';
 import { SignCard } from './SignCard';
 import { StickerLayer, type Hands } from './StickerLayer';
 import { color, font } from './theme';
@@ -390,6 +392,8 @@ export const TEMPLATES: Template[] = [
   { name: 'เรียบ', Card: Plain },
   { name: 'ตั๋วรถไฟ', Card: TicketCard, unlockAt: 7.5 },
   { name: 'ป้ายสถานี', Card: SignCard, unlockAt: 22.2 },
+  { name: 'หนังสือพิมพ์', Card: NewspaperCard, unlockAt: 29.8 },
+  { name: 'โปสการ์ด', Card: PostcardCard, unlockAt: 71.1 },
 ];
 
 export const UNLOCKS = TEMPLATES.flatMap(({ name, unlockAt }) => (unlockAt ? [{ km: unlockAt, name }] : []));

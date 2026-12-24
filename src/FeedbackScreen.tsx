@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import app from '../app.json';
+import { packRuns, unpackRuns } from './backup';
+import { localInput } from './cardDetails';
+import { download } from './download';
 import { COLUMN } from './layout';
-import { clearLog, readLog, type Entry } from './log';
+import { clearLog, log, readLog, type Entry } from './log';
 import { loadFeedback, saveFeedback, type Feedback } from './store';
 import { mood, pet, sound } from './pets';
 import { color, font } from './theme';
+import type { Run } from './track';
 
 const when = (t: number) =>
   new Date(t).toLocaleString('th-TH', {
@@ -32,7 +36,9 @@ async function copy(text: string) {
   else await Share.share({ message: text });
 }
 
-export function FeedbackScreen({ text, onText }: { text: string; onText(text: string): void }) {
+type Restore = (fresh: Run[]) => Promise<number>;
+
+export function FeedbackScreen({ text, onText, runs, onRestore }: { text: string; onText(text: string): void; runs: Run[]; onRestore: Restore }) {
   const insets = useSafeAreaInsets();
   const [attach, setAttach] = useState(true);
   const [note, setNote] = useState('');
@@ -138,6 +144,8 @@ export function FeedbackScreen({ text, onText }: { text: string; onText(text: st
         </Text>
       )}
 
+      {Platform.OS === 'web' && <Backup runs={runs} onRestore={onRestore} />}
+
       <Pressable
         onPress={() => {
           if (!open) refresh();
@@ -215,14 +223,85 @@ export function FeedbackScreen({ text, onText }: { text: string; onText(text: st
   );
 }
 
-function Small({ label, onPress, dark = false }: { label: string; onPress(): void; dark?: boolean }) {
+/** รอบวิ่งมีอยู่ในเครื่องนี้ที่เดียว ไฟล์สำรองคือทางเดียวที่จะได้คืนถ้าแอปถูกลบ */
+function Backup({ runs, onRestore }: { runs: Run[]; onRestore: Restore }) {
+  const [note, setNote] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
+
+  async function backup() {
+    setNote('');
+    const now = Date.now();
+    const file = new File([packRuns(runs, now)], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
+    try {
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+      else download(file);
+      log('สำรองรอบวิ่ง', `${runs.length} รอบ`);
+      setNote(`สำรองแล้ว ${runs.length} รอบ ${mood.love} เก็บไฟล์ไว้ในที่ที่หาเจอนะ`);
+    } catch (error) {
+      if ((error as Error)?.name === 'AbortError') return;
+      log('สำรองรอบวิ่งไม่ได้', error);
+      setNote(`สำรองไม่ได้ ${mood.cry} รอบวิ่งยังอยู่ครบ ลองอีกครั้งนะ`);
+    }
+  }
+
+  async function restore(file: File) {
+    const fresh = unpackRuns(await file.text().catch(() => ''), runs);
+    if (!fresh) return setNote(`${mood.shock} ไฟล์นี้ไม่ใช่ไฟล์สำรองรอบวิ่ง เลือกไฟล์ที่ชื่อขึ้นต้นด้วย calico-run-backup นะ`);
+    if (!fresh.length) return setNote(`ไฟล์นี้ไม่มีรอบใหม่ให้กู้ รอบในเครื่องอยู่ครบเหมือนเดิม ${mood.face}`);
+    const count = await onRestore(fresh);
+    log('กู้รอบวิ่ง', `${count} จาก ${fresh.length} รอบ`);
+    if (count === fresh.length) setNote(`กู้กลับมาแล้ว ${count} รอบ${sound} ${mood.love}`);
+    else setNote(`${mood.cry} ที่เก็บในเครื่องเต็ม กู้ได้ ${count} จาก ${fresh.length} รอบ ไฟล์สำรองยังใช้ได้ เก็บไว้ก่อนนะ`);
+  }
+
+  return (
+    <View style={styles.backup}>
+      <Text style={styles.heading} accessibilityRole="header">
+        กันรอบวิ่งหาย 🛟
+      </Text>
+      <Text style={styles.small}>ลบไอคอนแอปจากหน้าจอโฮมแล้วรอบวิ่งจะหายหมด สำรองเป็นไฟล์ไว้ ถึงหายก็กู้กลับมาได้{sound}</Text>
+      <Text style={styles.small}>ในไฟล์มีเส้นทางที่วิ่ง ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
+      <View style={[styles.actions, styles.backupActions]}>
+        <Small label="สำรองรอบวิ่ง" emoji="📦" onPress={backup} disabled={!runs.length} />
+        <Small label="กู้รอบวิ่ง" emoji="🛟" onPress={() => picker.current?.click()} />
+      </View>
+      <input
+        ref={picker}
+        type="file"
+        accept=".json,application/json"
+        aria-label="ไฟล์สำรองรอบวิ่ง"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = ''; // เลือกไฟล์เดิมซ้ำได้
+          if (file) restore(file);
+        }}
+      />
+      {note !== '' && (
+        <Text style={styles.strong} accessibilityLiveRegion="polite">
+          {note}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function Small({ label, emoji, onPress, dark = false, disabled = false }: {
+  label: string;
+  emoji?: string;
+  onPress(): void;
+  dark?: boolean;
+  disabled?: boolean;
+}) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
-      style={({ pressed }) => [styles.smallButton, dark && styles.darkButton, pressed && styles.dim]}
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.smallButton, dark && styles.darkButton, (pressed || disabled) && styles.dim]}
     >
-      <Text style={[styles.strong, dark && styles.darkText]}>{label}</Text>
+      <Text style={[styles.strong, dark && styles.darkText]}>{emoji ? `${label} ${emoji}` : label}</Text>
     </Pressable>
   );
 }
@@ -274,6 +353,8 @@ const styles = StyleSheet.create({
   },
   heading: { fontFamily: font.textBold, fontSize: 20, lineHeight: 32, color: color.soot },
   sentHeading: { marginTop: 24 },
+  backup: { gap: 4, marginTop: 24, paddingTop: 12, borderTopWidth: 1, borderTopColor: color.line },
+  backupActions: { marginTop: 4 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 },
   smallButton: {
     minHeight: 44,
