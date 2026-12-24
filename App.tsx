@@ -3,7 +3,7 @@ import { Anuphan_500Medium } from '@expo-google-fonts/anuphan/500Medium';
 import { Anuphan_700Bold } from '@expo-google-fonts/anuphan/700Bold';
 import { BarlowCondensed_700Bold } from '@expo-google-fonts/barlow-condensed/700Bold';
 import { BarlowCondensed_800ExtraBold_Italic } from '@expo-google-fonts/barlow-condensed/800ExtraBold_Italic';
-import { useFonts } from 'expo-font';
+import { loadAsync } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { Alert, Platform, View } from 'react-native';
@@ -13,10 +13,21 @@ import { CardScreen } from './src/CardScreen';
 import { FeedbackScreen } from './src/FeedbackScreen';
 import { HomeScreen } from './src/HomeScreen';
 import { JourneyScreen } from './src/JourneyScreen';
-import { Loading } from './src/Loading';
 import { log } from './src/log';
+import { keepFile } from './src/offlineFiles';
+import { mood, pet } from './src/pets';
+import { PetScreen } from './src/PetScreen';
 import { RunScreen } from './src/RunScreen';
-import { clearDraft, deleteRun, loadDraft, loadRuns, saveRun, type Draft } from './src/store';
+import {
+  clearDraft,
+  deleteRun,
+  loadDraft,
+  loadFeedbackDraft,
+  loadRuns,
+  saveFeedbackDraft,
+  saveRun,
+  type Draft,
+} from './src/store';
 import { TabBar, type Tab } from './src/TabBar';
 import { UNLOCKS } from './src/templates';
 import { color } from './src/theme';
@@ -24,6 +35,7 @@ import type { Run } from './src/track';
 
 type Screen =
   | { name: Tab }
+  | { name: 'pets' }
   | { name: 'run'; draft: Draft | null }
   | { name: 'card'; run: Run };
 
@@ -36,6 +48,8 @@ function logOpen() {
     log('เปิดแอป', `${app.expo.version} · iOS ${Platform.Version}`);
     return;
   }
+  // รอบวิ่งมีอยู่ในเครื่องนี้ที่เดียว ขอไม่ให้เบราว์เซอร์ลบทิ้งเองตอนพื้นที่ใกล้เต็ม
+  navigator.storage?.persist?.().catch(() => {});
   const standalone =
     window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
   const ios = /OS (\d+(?:_\d+)*) like Mac/.exec(navigator.userAgent)?.[1].replace(/_/g, '.');
@@ -45,18 +59,59 @@ function logOpen() {
 }
 logOpen();
 
-export default function App() {
-  const [fontsLoaded, fontError] = useFonts({
-    Anuphan_400Regular,
-    Anuphan_500Medium,
-    Anuphan_700Bold,
-    BarlowCondensed_700Bold,
-    BarlowCondensed_800ExtraBold_Italic,
+/** หน้าเปิดอยู่ใน public/index.html ทับแอปไว้จนพร้อม และให้เห็นอย่างน้อยราวครึ่งวินาทีกว่า ๆ */
+function hideSplash() {
+  const splash = document.getElementById('splash');
+  if (!splash) return;
+  setTimeout(() => {
+    splash.classList.add('out');
+    setTimeout(() => splash.remove(), 250);
+  }, Math.max(0, 800 - performance.now()));
+}
+
+// ชิ้นที่ใช้ทำการ์ดโหลดไว้ตั้งแต่ตอนเปิดแอป วิ่งจบแล้วสัญญาณอาจอ่อน หรือเว็บอาจเพิ่งอัปเดตจนไฟล์เดิมหาย
+function loadAhead() {
+  const face = pet.face!;
+  keepFile(face.uri).then((uri) => {
+    face.uri = uri; // ทุกหน้าอ่านจากตัวเดียวกันนี้
   });
+  Promise.all([import('html2canvas-pro'), import('./src/cardVideo'), import('./src/places.json')]).catch((error) =>
+    log('โหลดของทำการ์ดล่วงหน้าไม่ได้', error),
+  );
+}
+
+const FONTS = {
+  Anuphan_400Regular,
+  Anuphan_500Medium,
+  Anuphan_700Bold,
+  BarlowCondensed_700Bold,
+  BarlowCondensed_800ExtraBold_Italic,
+};
+
+async function loadFonts() {
+  if (Platform.OS !== 'web') return loadAsync(FONTS);
+  const files = Object.entries(FONTS) as unknown as [string, string][]; // บนเว็บเป็นที่อยู่ไฟล์ ไม่ใช่เลข
+  return loadAsync(Object.fromEntries(await Promise.all(files.map(async ([name, uri]) => [name, await keepFile(uri)]))));
+}
+
+export default function App() {
+  const [fontsReady, setFontsReady] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
   const [screen, setScreen] = useState<Screen | null>(null);
   // ข้อความที่ยังไม่ส่งเก็บไว้ตรงนี้ สลับแท็บแล้วจะได้ไม่หาย
   const [feedback, setFeedback] = useState('');
+  const ready = screen !== null && fontsReady;
+
+  useEffect(() => {
+    // เน็ตช้ามากก็เปิดแอปด้วยฟอนต์ของเครื่องไปก่อน โหลดเสร็จแล้วเปลี่ยนให้เอง
+    const giveUp = setTimeout(() => setFontsReady(true), 12_000);
+    loadFonts()
+      .catch((error) => log('โหลดฟอนต์ไม่ได้', error))
+      .finally(() => {
+        clearTimeout(giveUp);
+        setFontsReady(true);
+      });
+  }, []);
 
   useEffect(() => {
     Promise.all([loadRuns(), loadDraft()]).then(
@@ -67,18 +122,34 @@ export default function App() {
       },
       (error) => {
         log('เปิดรายการวิ่งเก่าไม่ได้', error);
-        tell('😿 เปิดรายการวิ่งเก่าไม่ได้ ลองปิดแอปแล้วเปิดใหม่อีกครั้งนะ');
+        tell(`${mood.cry} เปิดรายการวิ่งเก่าไม่ได้ ลองปิดแอปแล้วเปิดใหม่อีกครั้งนะ`);
         setScreen({ name: 'home' });
       },
     );
   }, []);
+
+  useEffect(() => {
+    // Safari อาจโหลดหน้าใหม่เองหลังสลับแอป ข้อความที่พิมพ์ค้างจึงเก็บลงเครื่องด้วย
+    loadFeedbackDraft().then(setFeedback, () => {});
+  }, []);
+
+  useEffect(() => {
+    if (!ready || Platform.OS !== 'web') return;
+    hideSplash();
+    loadAhead();
+  }, [ready]);
+
+  function writeFeedback(text: string) {
+    setFeedback(text);
+    saveFeedbackDraft(text).catch(() => {});
+  }
 
   async function finish(run: Run) {
     try {
       await saveRun(run);
     } catch (error) {
       log('บันทึกรอบไม่สำเร็จ', error);
-      tell('😿 บันทึกไม่สำเร็จ รอบนี้ยังไม่หายไปไหน ลองกดจบการวิ่งอีกครั้งนะ');
+      tell(`${mood.cry} บันทึกไม่สำเร็จ รอบนี้ยังไม่หายไปไหน ลองกดจบการวิ่งอีกครั้งนะ`);
       return;
     }
     const seconds = (ms: number) => Math.round(ms / 1000);
@@ -100,16 +171,11 @@ export default function App() {
       setRuns((all) => all.filter((r) => r.id !== run.id));
     } catch (error) {
       log('ลบรอบไม่สำเร็จ', error);
-      tell('😿 ลบไม่สำเร็จ ลองอีกครั้งนะ');
+      tell(`${mood.cry} ลบไม่สำเร็จ ลองอีกครั้งนะ`);
     }
   }
 
-  if (!screen || !(fontsLoaded || fontError))
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.fur }}>
-        <Loading label="รถด่วนกำลังวิ่งมา" />
-      </View>
-    );
+  if (!ready) return <View style={{ flex: 1, backgroundColor: color.fur }} />;
 
   return (
     <SafeAreaProvider>
@@ -118,12 +184,14 @@ export default function App() {
         <HomeScreen
           runs={runs}
           onStart={() => setScreen({ name: 'run', draft: null })}
+          onPets={() => setScreen({ name: 'pets' })}
           onOpen={(run) => setScreen({ name: 'card', run })}
           onDelete={remove}
         />
       )}
       {screen.name === 'journey' && <JourneyScreen runs={runs} unlocks={UNLOCKS} />}
-      {screen.name === 'feedback' && <FeedbackScreen text={feedback} onText={setFeedback} />}
+      {screen.name === 'feedback' && <FeedbackScreen text={feedback} onText={writeFeedback} />}
+      {screen.name === 'pets' && <PetScreen onBack={() => setScreen({ name: 'home' })} />}
       {(screen.name === 'home' || screen.name === 'journey' || screen.name === 'feedback') && (
         <TabBar tab={screen.name} onChange={(name) => setScreen({ name })} />
       )}
