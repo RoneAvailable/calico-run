@@ -1,30 +1,41 @@
 import { memo, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
+import { inline, letters } from './cardDetails';
 import { motion } from './motion';
 import { Patch } from './Patches';
+import { pet } from './pets';
 import { Picture } from './Picture';
 import { Pin } from './Pin';
 import { SignCard } from './SignCard';
-import { StickerLayer, type Hands } from './StickerCard';
+import { StickerLayer, type Hands } from './StickerLayer';
 import { color, font } from './theme';
 import { TicketCard } from './TicketCard';
 import { formatKm, formatPace, formatTime, pace, routeShape, type Point, type Run } from './track';
 
 // ทุกขนาดในไฟล์นี้คิดบนการ์ดกว้าง 1080 แล้วคูณ u ตัวอย่างบนจอกับรูปที่ส่งออกจึงตรงกัน
 // แต่ละแบบวางของลงในกรอบ width x height ที่ผู้เรียกเตรียมไว้
-type CardProps = { run: Run; title: string; place: string; photo: ReactNode; width: number; height: number; hands?: Hands };
+// date, clock, temp มาจาก cardDetails.ts เป็น '' เมื่อไม่ให้แสดง
+type CardProps = {
+  run: Run;
+  title: string;
+  place: string;
+  date: string;
+  clock: string;
+  temp: string;
+  photo: ReactNode;
+  width: number;
+  height: number;
+  hands?: Hands;
+};
 
-const cat = require('../assets/cat.png');
-const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const face = pet.face!;
 
 function describe(run: Run) {
-  const day = new Date(run.startedAt);
   return {
     km: formatKm(run.distance),
     time: formatTime(run.activeMs),
     pace: formatPace(pace(run.distance, run.activeMs)),
-    date: `${day.getDate()} ${MONTHS[day.getMonth()]} ${day.getFullYear() + 543}`,
   };
 }
 
@@ -62,6 +73,12 @@ function Thai({ children, size, tint, bold }: { children: string; size: number; 
       {children}
     </Text>
   );
+}
+
+/** วันที่ เวลา อุณหภูมิในบรรทัดเดียว ปิดหมดแล้วไม่เหลือบรรทัดว่าง */
+function When({ date, clock, temp, size, tint }: Pick<CardProps, 'date' | 'clock' | 'temp'> & { size: number; tint: string }) {
+  const text = inline(date, clock, temp);
+  return text !== '' && <Thai size={size} tint={tint}>{text}</Thai>;
 }
 
 function Where({ place, size, tint }: { place: string; size: number; tint: string }) {
@@ -102,10 +119,13 @@ const COAT = {
 };
 
 function Calico(props: CardProps) {
-  const { run, title, place, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
-  const coat = (place ? 770 : 700) * u + bottomSpace(props);
+  // ไม่มีอะไรอยู่ทางซ้ายแล้ว ให้เวลากับเพซเรียงแถวเดียวแทนการเหลือที่ว่าง
+  const bare = title + date + clock + temp === '';
+  const lift = bare ? 85 : 0;
+  const coat = ((place ? 770 : 700) - lift) * u + bottomSpace(props);
   return (
     <>
       <View {...motion('photo')} style={StyleSheet.absoluteFill}>{photo}</View>
@@ -120,14 +140,18 @@ function Calico(props: CardProps) {
           <Num hero count value={s.km} unit="กม." size={270 * u} tint={color.fur} />
         </View>
         <View {...motion('fade')} style={{ position: 'absolute', left: 64 * u, top: 490 * u, width: 510 * u }}>
-          {title !== '' && <Thai bold size={(title.length > 24 ? 48 : 62) * u} tint={color.soot}>{title}</Thai>}
-          <Thai size={36 * u} tint={color.ash}>{s.date}</Thai>
+          {/* เกิน 14 ตัวจะขึ้นสองบรรทัด ต้องย่อก่อน ไม่งั้นดันวันเวลาลงไปทับสถานที่ */}
+          {title !== '' && <Thai bold size={(letters(title) > 14 ? 48 : 62) * u} tint={color.soot}>{title}</Thai>}
+          {/* ครบทุกอันยาวกว่ากรอบของชื่อนิดเดียว ยังไม่ถึงตัวเลขทางขวา */}
+          <View style={{ marginRight: -90 * u }}>
+            <When date={date} clock={clock} temp={temp} size={36 * u} tint={color.ash} />
+          </View>
         </View>
-        <View {...motion('fade')} style={{ position: 'absolute', left: 690 * u, top: 470 * u }}>
+        <View {...motion('fade')} style={[{ position: 'absolute', left: 690 * u, top: 470 * u }, bare && { left: 64 * u, right: 64 * u, top: 490 * u, flexDirection: 'row', justifyContent: 'space-between' }]}>
           <Num value={s.time} size={104 * u} tint={color.soot} />
           <Num value={s.pace} unit="/กม." size={104 * u} tint={color.soot} />
         </View>
-        <View {...motion('fade')} style={{ position: 'absolute', left: 64 * u, right: 64 * u, top: 705 * u }}>
+        <View {...motion('fade')} style={{ position: 'absolute', left: 64 * u, right: 64 * u, top: (705 - lift) * u }}>
           <Where place={place} size={42 * u} tint={color.soot} />
         </View>
       </View>
@@ -136,23 +160,23 @@ function Calico(props: CardProps) {
 }
 
 function Polaroid(props: CardProps) {
-  const { run, title, place, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
   const top = (height > width * 1.5 ? 330 : 245) * u;
-  const face = 490 * u;
+  const head = 490 * u;
   return (
     <View style={{ flex: 1, paddingTop: top, paddingHorizontal: 64 * u, paddingBottom: bottomSpace(props) }}>
       {/* ใต้ตาแมวอยู่ที่ 59% ของไฟล์รูป ส่วนที่ต่ำกว่านั้นถูกรูปถ่ายบัง */}
-      <View {...motion('pop')} style={{ position: 'absolute', right: 90 * u, top: top - face * 0.59 }}>
-        <Picture source={cat} style={{ width: face, height: face }} />
+      <View {...motion('pop')} style={{ position: 'absolute', right: 90 * u, top: top - head * 0.59 }}>
+        <Picture source={face} style={{ width: head, height: head }} />
       </View>
       <View {...motion('photo')} style={{ flex: 1 }}>{photo}</View>
       <Smudges distance={run.distance} width={width} bottom={height * 0.62} />
       <View {...motion('fade')} style={{ paddingTop: 28 * u, paddingHorizontal: 12 * u }}>
         {title !== '' && <Thai bold size={50 * u} tint={color.soot}>{title}</Thai>}
         <Where place={place} size={40 * u} tint={color.soot} />
-        <Thai size={36 * u} tint={color.ash}>{s.date}</Thai>
+        <When date={date} clock={clock} temp={temp} size={36 * u} tint={color.ash} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Num hero count value={s.km} unit="กม." size={200 * u} tint={color.soot} />
           <View style={{ alignItems: 'flex-end' }}>
@@ -173,7 +197,7 @@ const Route = memo(function Route({ points, u, bold = 1 }: { points: Point[]; u:
     // ไม่มีเส้นทาง ให้แมวโผล่จากหลังแถบสีดำแทน ไม่บังหน้าคนกลางรูป
     return (
       <View {...motion('pop')} style={{ position: 'absolute', right: 40 * u, bottom: -125 * u }}>
-        <Picture source={cat} style={{ width: 560 * u, height: 560 * u }} />
+        <Picture source={face} style={{ width: 560 * u, height: 560 * u }} />
       </View>
     );
   }
@@ -191,7 +215,7 @@ const Route = memo(function Route({ points, u, bold = 1 }: { points: Point[]; u:
 });
 
 function RouteCard(props: CardProps) {
-  const { run, title, place, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
   return (
@@ -208,7 +232,7 @@ function RouteCard(props: CardProps) {
         </Svg>
         {title !== '' && <Thai bold size={50 * u} tint={color.fur}>{title}</Thai>}
         <Where place={place} size={40 * u} tint={color.fur} />
-        <Thai size={36 * u} tint={color.pad}>{s.date}</Thai>
+        <When date={date} clock={clock} temp={temp} size={36 * u} tint={color.pad} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Num count value={s.km} unit="กม." size={106 * u} tint={color.ginger} />
           <Num value={s.time} size={106 * u} tint={color.fur} />
@@ -220,7 +244,7 @@ function RouteCard(props: CardProps) {
 }
 
 function Plain(props: CardProps) {
-  const { run, title, place, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
   return (
@@ -243,7 +267,7 @@ function Plain(props: CardProps) {
         }}
       >
         <View style={{ width: 132 * u, height: 132 * u, borderRadius: 66 * u, backgroundColor: color.fur, alignItems: 'center', justifyContent: 'center' }}>
-          <Picture source={cat} style={{ width: 150 * u, height: 150 * u }} />
+          <Picture source={face} style={{ width: 150 * u, height: 150 * u }} />
         </View>
         <View style={{ flex: 1 }}>
           {title !== '' && <Thai bold size={40 * u} tint={color.fur}>{title}</Thai>}
@@ -253,16 +277,12 @@ function Plain(props: CardProps) {
             <Num value={s.time} size={82 * u} tint={color.fur} />
             <Num value={s.pace} unit="/กม." size={82 * u} tint={color.fur} />
           </View>
-          <Thai size={30 * u} tint={color.pad}>{s.date}</Thai>
+          <When date={date} clock={clock} temp={temp} size={30 * u} tint={color.pad} />
         </View>
       </View>
     </>
   );
 }
-
-// เส้นรอบหัวจาก assets/rotduan.svg ใช้เป็นขอบขาวแบบสติกเกอร์ไดคัต
-const CAT_EDGE =
-  'M238 520C214 400 194 240 212 136C216 112 242 108 258 126L408 292C474 270 550 270 616 292L766 126C782 108 808 112 812 136C830 240 810 400 786 520C802 562 832 592 860 604C834 616 812 618 798 614C806 640 822 660 842 674C812 682 788 678 770 668C718 790 622 846 512 846C402 846 306 790 254 668C236 678 212 682 182 674C202 660 218 640 226 614C212 618 190 616 164 604C192 592 222 562 238 520Z';
 
 function Label({ u, back, children }: { u: number; back: string; children: ReactNode }) {
   return (
@@ -275,7 +295,7 @@ function Label({ u, back, children }: { u: number; back: string; children: React
   );
 }
 
-function StickerCard({ run, title, place, photo, width, height, hands }: CardProps) {
+function StickerCard({ run, title, place, date, clock, temp, photo, width, height, hands }: CardProps) {
   const u = width / 1080;
   const s = describe(run);
   return (
@@ -313,9 +333,9 @@ function StickerCard({ run, title, place, photo, width, height, hands }: CardPro
           cat: (
             <View {...motion('pop')} style={{ width: 422 * u, height: 412 * u }}>
               <Svg width={422 * u} height={412 * u} viewBox="90 66 844 824">
-                <Path d={CAT_EDGE} fill={color.fur} stroke={color.fur} strokeWidth={50} strokeLinejoin="round" />
+                <Path d={pet.edge} fill={color.fur} stroke={color.fur} strokeWidth={50} strokeLinejoin="round" />
               </Svg>
-              <Picture source={cat} style={{ position: 'absolute', left: -45 * u, top: -33 * u, width: 512 * u, height: 512 * u }} />
+              <Picture source={face} style={{ position: 'absolute', left: -45 * u, top: -33 * u, width: 512 * u, height: 512 * u }} />
             </View>
           ),
           title: title !== '' && (
@@ -338,9 +358,19 @@ function StickerCard({ run, title, place, photo, width, height, hands }: CardPro
               <Num value={s.pace} unit="/กม." size={84 * u} tint={color.soot} />
             </Label>
           ),
-          date: (
+          date: date !== '' && (
             <Label u={u} back={color.pad}>
-              <Thai size={38 * u} tint={color.soot}>{s.date}</Thai>
+              <Thai size={38 * u} tint={color.soot}>{date}</Thai>
+            </Label>
+          ),
+          clock: clock !== '' && (
+            <Label u={u} back={color.fur}>
+              <Thai size={44 * u} tint={color.soot}>{clock}</Thai>
+            </Label>
+          ),
+          temp: temp !== '' && (
+            <Label u={u} back={color.eye}>
+              <Thai size={44 * u} tint={color.soot}>{temp}</Thai>
             </Label>
           ),
         }}

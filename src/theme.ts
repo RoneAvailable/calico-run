@@ -1,11 +1,13 @@
-// สีจากแมวสามสี: ดำ ส้ม ขาว กับชมพูอุ้งเท้าและเหลืองตาแมว
+import { pet } from './pets';
+
+// ตั้งชื่อตามแมวสามสี: ดำ ส้ม ขาว ชมพูอุ้งเท้า เหลืองตาแมว · สี่สีเปลี่ยนตามน้องที่เลือกใน pets.ts
 export const color = {
   soot: '#2B2422',
-  ginger: '#E97F2E',
+  ginger: pet.palette.main,
   fur: '#FFFFFF',
-  pad: '#F4B8AE',
-  padSoft: '#FDF0EC',
-  eye: '#FFD75E',
+  pad: pet.palette.pad,
+  padSoft: pet.palette.padSoft,
+  eye: pet.palette.eye,
   ash: '#75665F',
   line: '#EBDFDA',
 };

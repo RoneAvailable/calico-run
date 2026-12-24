@@ -1,7 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type CSSProperties, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   Image,
@@ -16,19 +16,22 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
+import { askTemp, cardDetails, cleanTemp, inline, localInput, SHOW, type Show } from './cardDetails';
 import { kmLeft, reached, STATIONS, totalOf } from './journey';
+import { COLUMN, useLayout } from './layout';
 import { Loading } from './Loading';
 import { log } from './log';
+import { loadFontsIn } from './offlineFiles';
+import { mood, pet, sound } from './pets';
 import { Picture } from './Picture';
 import { nearbyPlaces, type Place } from './places';
-import { NO_BROWSER_GESTURES, STICKERS, clamp, type Hands } from './StickerCard';
+import { NO_BROWSER_GESTURES, STICKERS, clamp, type Hands } from './StickerLayer';
 import { TEMPLATES, hasRoute, type Template } from './templates';
 import { color, font } from './theme';
-import type { Run } from './track';
+import { formatKm, type Run } from './track';
 
 type Photo = { uri: string; width: number; height: number };
 type Size = { width: number; height: number };
@@ -39,10 +42,21 @@ type Kind = 'รูป' | 'วิดีโอ';
 
 const WEB = Platform.OS === 'web';
 const CENTERED: Framing = { x: 0.5, y: 0.5, zoom: 1 };
+const FILM_LIMIT = 60_000; // ms ปกติเสร็จใน 10-15 วินาที
 const FORMATS = [
   { name: 'สตอรี่', height: 1920, ratio: [9, 16] },
   { name: 'โพสต์', height: 1350, ratio: [4, 5] },
 ];
+
+const ASK_LIMIT = 8000; // ms
+// piece คือสติกเกอร์ที่ชิปนี้คุมเนื้อหาอยู่
+const DETAILS = [
+  { name: 'day', label: 'วันที่', piece: 'date' },
+  { name: 'month', label: 'เดือน', piece: 'date' },
+  { name: 'year', label: 'ปี', piece: 'date' },
+  { name: 'clock', label: 'เวลาเริ่ม', piece: 'clock' },
+  { name: 'temp', label: 'อุณหภูมิ', piece: 'temp' },
+] as const;
 
 /** ขนาดรูปบนกรอบ และจุดกึ่งกลางที่ดันกลับเข้ามาแล้วไม่ให้เห็นขอบว่าง */
 function fit(photo: Photo, box: Size, { x, y, zoom }: Framing) {
@@ -55,9 +69,38 @@ function fit(photo: Photo, box: Size, { x, y, zoom }: Framing) {
   return { width, height, x: clamp(x, halfX, 1 - halfX), y: clamp(y, halfY, 1 - halfY) };
 }
 
-const Thumb = memo(function Thumb({ item, run, uri, selected, left, fresh, onSelect }: {
+// การ์ดที่แต่งค้างไว้ของแต่ละรอบ กดกลับแล้วเปิดใหม่ยังอยู่ จนกว่าจะปิดแอป
+type Edits = {
+  template: Template;
+  format: (typeof FORMATS)[number];
+  title: string;
+  place: string;
+  stickers: typeof STICKERS;
+  show: Show;
+  when: string;
+  temp: string;
+  photo: Photo | null;
+  framing: Framing;
+};
+const kept = new Map<string, Edits>();
+
+/** ไฟล์ของตัวทำรูปหายได้ถ้าเว็บเพิ่งอัปเดตหรือเน็ตหลุด ลองซ้ำไม่ช่วย ต้องโหลดหน้าใหม่ */
+const late = <T,>(part: Promise<T>) =>
+  part.catch((error) => {
+    throw Object.assign(new Error(String(error)), { name: 'PartMissing' });
+  });
+
+const REASONS: { [name: string]: string | undefined } = {
+  PartMissing: 'โหลดตัวทำรูปไม่ได้ เช็กเน็ต ปิดแอปแล้วเปิดใหม่นะ รอบวิ่งเก็บไว้แล้ว',
+  PageHidden: 'สลับไปแอปอื่นตอนทำวิดีโอไม่ได้นะ เปิดหน้านี้ค้างไว้แล้วลองใหม่',
+};
+
+const Thumb = memo(function Thumb({ item, run, date, clock, temp, uri, selected, left, fresh, onSelect }: {
   item: Template;
   run: Run;
+  date: string;
+  clock: string;
+  temp: string;
   uri?: string;
   selected: boolean;
   left: number; // เมตรที่ยังขาด 0 คือใช้ได้แล้ว
@@ -79,6 +122,9 @@ const Thumb = memo(function Thumb({ item, run, uri, selected, left, fresh, onSel
             run={run}
             title=""
             place=""
+            date={date}
+            clock={clock}
+            temp={temp}
             photo={uri ? <Image source={{ uri }} style={styles.fill} /> : <View style={[styles.fill, { backgroundColor: color.pad }]} />}
             width={84}
             height={105}
@@ -135,8 +181,9 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
 }
 
 function Chips({ children }: { children: ReactNode }) {
+  const { wide, short } = useLayout();
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.chips, wide && !short && styles.wrap]}>
       {children}
     </ScrollView>
   );
@@ -163,14 +210,22 @@ function Field({ label, emoji, value, onChange, placeholder }: { label: string; 
 }
 
 export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBack(): void }) {
-  const [template, setTemplate] = useState(TEMPLATES[0]);
-  const [format, setFormat] = useState(FORMATS[0]);
-  const [title, setTitle] = useState('');
-  const [place, setPlace] = useState('');
+  const old = kept.get(run.id);
+  const [template, setTemplate] = useState(old?.template ?? TEMPLATES[0]);
+  const [format, setFormat] = useState(old?.format ?? FORMATS[0]);
+  const [title, setTitle] = useState(old?.title ?? '');
+  const [place, setPlace] = useState(old?.place ?? '');
   const [nearby, setNearby] = useState<Place[]>([]);
-  const [stickers, setStickers] = useState(STICKERS);
-  const [photo, setPhoto] = useState<Photo | null>(null);
-  const [framing, setFraming] = useState(CENTERED);
+  const [stickers, setStickers] = useState(old?.stickers ?? STICKERS);
+  const [show, setShow] = useState(old?.show ?? SHOW);
+  // เปลี่ยนเฉพาะบนการ์ด รอบที่บันทึกไว้คงเดิม
+  const start = localInput(run.startedAt);
+  const [when, setWhen] = useState(old?.when ?? start);
+  const [temp, setTemp] = useState(old?.temp ?? '');
+  const [asking, setAsking] = useState(false);
+  const fileName = `${pet.id}-run-${start.slice(0, 10)}-${formatKm(run.distance)}km`;
+  const [photo, setPhoto] = useState<Photo | null>(old?.photo ?? null);
+  const [framing, setFraming] = useState(old?.framing ?? CENTERED);
   const [box, setBox] = useState<Size | null>(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -183,11 +238,24 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
   const card = useRef<ComponentRef<typeof View>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const stage = useRef<HTMLCanvasElement>(null);
+  const tempField = useRef<ComponentRef<typeof TextInput>>(null);
+  const ask = useRef<AbortController | null>(null); // null คือไม่ได้ถามอยู่ หรือไม่เอาคำตอบแล้ว
   const touch = useRef<{ fingers: number; x: number; y: number; gap: number } | null>(null);
 
-  const screen = useWindowDimensions();
+  const making = busy === 'รูป' || busy === 'วิดีโอ';
+  const live = { ...useLayout(), insets: useSafeAreaInsets() };
+  const held = useRef(live);
+  // สลับโครงแล้วการ์ดถูกสร้างใหม่ทั้งใบ หมุนจอตอนนิ้วยังแตะหรือกำลังทำไฟล์จึงรอให้เสร็จก่อน
+  if (!dragging && !making) held.current = live;
+  const { width, height, wide, short, insets } = held.current;
+  const beside = width > height && width >= COLUMN; // การ์ดอยู่ซ้าย เครื่องมืออยู่ขวา
+  const tall = height - insets.top - insets.bottom - 24;
+  const room = width - insets.left - insets.right - 24;
+  // เผื่อที่ให้ขนาดโพสต์ซึ่งกว้างกว่าเสมอ แถบขวาจะได้ไม่ขยับตอนสลับขนาด
+  const side = Math.floor(clamp(room - tall * 0.8, 375, COLUMN));
+  const most = beside ? Math.min(tall, ((room - side) * format.ratio[1]) / format.ratio[0]) : Math.min(height * 0.52, (width - 40) * 1.25);
   // กว้างและสูงเป็นจำนวนเต็มเสมอ ไม่งั้นรูปที่ส่งออกมีเส้นขาวบาง ๆ ที่ขอบ
-  const step = Math.floor(Math.min(screen.height * 0.52, (screen.width - 40) * 1.25) / format.ratio[1]);
+  const step = Math.floor(most / format.ratio[1]);
   const previewWidth = step * format.ratio[0];
   const previewHeight = step * format.ratio[1];
   // วาดการ์ดเท่าขนาดส่งออกแล้วย่อให้พอดีจอ ตัวหนังสือในไฟล์จึงคม
@@ -200,11 +268,14 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
   useEffect(() => {
     edits.current++;
     setMade(null);
-  }, [template, format, title, place, stickers, photo, framing]);
+    kept.set(run.id, { template, format, title, place, stickers, show, when, temp, photo, framing });
+  }, [template, format, title, place, stickers, show, when, temp, photo, framing]);
+
+  useEffect(() => () => dropAsk(), []);
 
   useEffect(() => {
     nearbyPlaces(run.points).then(setNearby, (error) => log('เปิดรายชื่อสถานที่ไม่ได้', error));
-    if (WEB) import('./animate').then(({ canRecord }) => setCanFilm(canRecord()), (error) => log('เปิดตัวทำวิดีโอไม่ได้', error));
+    if (WEB) import('./cardVideo').then(({ canRecord }) => setCanFilm(canRecord()), (error) => log('เปิดตัวทำวิดีโอไม่ได้', error));
   }, [run]);
 
   // ดูจากรอบที่วิ่งก่อนหน้า ป้าย "ใหม่" จึงอยู่กับรอบที่ปลดล็อกเสมอ ไม่ต้องจำเพิ่ม
@@ -220,7 +291,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
         return;
       }
       const station = STATIONS.find((s) => s.km === item.unlockAt);
-      tell({ text: `🔒 แบบ${item.name}รออยู่ที่สถานี${station?.name} วิ่งอีก ${kmLeft(left)} กม. ก็ถึงแล้วเมี้ยว` });
+      tell({ text: `🔒 แบบ${item.name}รออยู่ที่สถานี${station?.name} วิ่งอีก ${kmLeft(left)} กม. ก็ถึงแล้ว${sound}` });
     },
     [total],
   );
@@ -274,7 +345,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
       if (done) tell(done);
     } catch (error) {
       log(failure, error);
-      tell({ text: `😿 ${failure}` });
+      tell({ text: `${mood.cry} ${REASONS[(error as Error)?.name] ?? failure}` });
     } finally {
       setBusy(null);
     }
@@ -285,7 +356,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
     const { uri, width, height } = result.assets[0];
     if (!width || !height) {
       log('เปิดรูปนี้ไม่ได้', `ขนาด ${width} x ${height}`);
-      return { text: '😿 เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น' };
+      return { text: `${mood.cry} เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น` };
     }
     setPhoto({ uri, width, height });
     setFraming(CENTERED);
@@ -297,9 +368,64 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
   const takePhoto = () =>
     attempt('รอ', async () => {
       const { granted } = await ImagePicker.requestCameraPermissionsAsync();
-      if (!granted) return { text: '🙀 แอปยังใช้กล้องไม่ได้ เปิดตั้งค่าแล้วอนุญาตกล้องก่อน', settings: true };
+      if (!granted) return { text: `${mood.shock} แอปยังใช้กล้องไม่ได้ เปิดตั้งค่าแล้วอนุญาตกล้องก่อน`, settings: true };
       return addPhoto(await ImagePicker.launchCameraAsync());
     }, 'เปิดกล้องไม่ได้ ลองเลือกรูปจากเครื่องแทน');
+
+  function put(name: keyof Show, on: boolean) {
+    setShow((old) => ({ ...old, [name]: on }));
+    if (!on) return;
+    // สติกเกอร์อันนี้อาจถูกปิดไว้ในแถว "แปะอะไรบ้าง" เปิดจากแถวนี้แล้วต้องเห็นบนการ์ดเลย
+    const { piece } = DETAILS.find((d) => d.name === name)!;
+    setStickers((old) => ({ ...old, [piece]: { ...old[piece], on: true } }));
+  }
+
+  function retime(next: string) {
+    // ตั้งเวลาเองแล้วต้องเห็นบนการ์ดเลย แก้แค่วันที่ไม่เกี่ยว
+    if (next && next.slice(11) !== (when || start).slice(11)) put('clock', true);
+    setWhen(next);
+  }
+
+  function putTemp(text: string) {
+    const kept = cleanTemp(text);
+    setTemp(kept);
+    if (kept) put('temp', true);
+  }
+
+  function dropAsk() {
+    ask.current?.abort();
+    ask.current = null;
+  }
+
+  function typeTemp(text: string) {
+    dropAsk(); // พิมพ์เองแล้ว คำตอบที่มาช้าห้ามทับ
+    setAsking(false);
+    putTemp(text);
+  }
+
+  // ไม่ใช้ attempt เพราะระหว่างรอยังพิมพ์หรือกดกลับได้
+  async function askWeather() {
+    const mine = (ask.current = new AbortController());
+    const timer = setTimeout(() => mine.abort(), ASK_LIMIT);
+    setAsking(true);
+    setNote(null);
+    try {
+      const answer = await askTemp(run.points[0], new Date(when || start).getTime(), mine.signal);
+      if (ask.current !== mine) return;
+      log('ถามอากาศแล้ว');
+      putTemp(answer);
+    } catch (error) {
+      if (ask.current !== mine) return;
+      log('ถามอากาศไม่ได้', mine.signal.aborted ? `รอเกิน ${ASK_LIMIT} ms` : error);
+      tell({ text: `${mood.cry} ถามอากาศไม่ได้ ลองอีกครั้ง หรือพิมพ์อุณหภูมิเองได้เลย` });
+    } finally {
+      clearTimeout(timer);
+      if (ask.current === mine) {
+        ask.current = null;
+        setAsking(false);
+      }
+    }
+  }
 
   async function timed<T>(kind: Kind, work: () => Promise<T>) {
     const start = Date.now();
@@ -323,30 +449,34 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
 
   // captureRef บนเว็บวาดเท่าขนาดบนจอแล้วขยาย รูปจะเบลอ จึงสั่งวาดที่ 1080 เอง
   async function captureWeb() {
-    const { default: html2canvas } = await import('html2canvas-pro');
-    const drawn = await html2canvas(card.current as unknown as HTMLElement, { scale: 1080 / cardWidth, logging: false });
+    const { default: html2canvas } = await late(import('html2canvas-pro'));
+    const drawn = await html2canvas(card.current as unknown as HTMLElement, { scale: 1080 / cardWidth, logging: false, onclone: loadFontsIn });
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
     canvas.height = format.height;
     canvas.getContext('2d')!.drawImage(drawn, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.95));
-    return new File([blob!], 'rotduan.jpg', { type: 'image/jpeg' });
+    return new File([blob!], `${fileName}.jpg`, { type: 'image/jpeg' });
   }
 
   async function film() {
     Keyboard.dismiss();
-    scroll.current?.scrollTo({ y: 0, animated: false });
-    const { recordCard } = await import('./animate');
+    if (!beside) scroll.current?.scrollTo({ y: 0, animated: false });
+    const { recordCard } = await late(import('./cardVideo'));
     await new Promise(requestAnimationFrame); // รอ canvas ขึ้นจอก่อน
-    return recordCard(card.current as unknown as HTMLElement, stage.current!, format.height);
+    const made = await Promise.race([
+      recordCard(card.current as unknown as HTMLElement, stage.current!, format.height),
+      new Promise<never>((_, stop) => setTimeout(() => stop(new Error(`ทำวิดีโอเกิน ${FILM_LIMIT} ms`)), FILM_LIMIT)),
+    ]);
+    return new File([made], `${fileName}.${made.type.includes('mp4') ? 'mp4' : 'webm'}`, { type: made.type });
   }
 
   const save = () =>
     attempt('รูป', async () => {
       const { granted } = await MediaLibrary.requestPermissionsAsync(true);
-      if (!granted) return { text: '🙀 แอปยังบันทึกรูปไม่ได้ เปิดตั้งค่าแล้วอนุญาตให้เพิ่มรูปก่อน', settings: true };
+      if (!granted) return { text: `${mood.shock} แอปยังบันทึกรูปไม่ได้ เปิดตั้งค่าแล้วอนุญาตให้เพิ่มรูปก่อน`, settings: true };
       await MediaLibrary.Asset.create(await timed('รูป', capture));
-      return { text: 'บันทึกลงแอปรูปภาพแล้ว 😻' };
+      return { text: `บันทึกลงแอปรูปภาพแล้ว ${mood.love}` };
     }, 'บันทึกไม่ได้ เช็กว่าเครื่องยังมีที่ว่าง แล้วลองอีกครั้ง');
 
   const share = () =>
@@ -364,7 +494,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
         link.href = URL.createObjectURL(file);
         link.download = file.name;
         link.click();
-        return { text: `ดาวน์โหลด${kind}แล้ว 😻` };
+        return { text: `ดาวน์โหลด${kind}แล้ว ${mood.love}` };
       }
       try {
         await navigator.share({ files: [file] });
@@ -375,12 +505,12 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
         if (name !== 'NotAllowedError' || ready) throw error;
         log('แชร์ต้องแตะอีกครั้ง', error);
         if (version === edits.current) setMade({ kind, file }); // แก้การ์ดระหว่างทำรูป ให้ทำใหม่รอบหน้า
-        return { text: kind === 'รูป' ? 'รูปพร้อมแล้ว 😻 แตะปุ่มอีกครั้งเพื่อบันทึกหรือแชร์' : 'วิดีโอพร้อมแล้ว 😻 แตะ "แชร์วิดีโอ" เพื่อบันทึกหรือแชร์' };
+        return { text: kind === 'รูป' ? `รูปพร้อมแล้ว ${mood.love} แตะปุ่มอีกครั้งเพื่อบันทึกหรือแชร์` : `วิดีโอพร้อมแล้ว ${mood.love} แตะ "แชร์วิดีโอ" เพื่อบันทึกหรือแชร์` };
       }
     }, `ทำ${kind}ไม่ได้ ลองอีกครั้ง`);
 
   const at = photo && box && fit(photo, box, framing);
-  const locked = busy !== null || loading;
+  const locked = busy !== null || loading || asking;
   const recording = busy === 'วิดีโอ';
   const decorating = template.stickers;
   const hands: Hands = {
@@ -389,11 +519,94 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
     onMove: (name, x, y) => setStickers((old) => ({ ...old, [name]: { ...old[name], x, y } })),
     onHold: setDragging,
   };
-  const empty: { [name: string]: boolean } = { route: !hasRoute(run), title: !title.trim(), place: !place.trim() };
+  const details = cardDetails(when || start, show, temp);
+  const empty: { [name: string]: boolean } = {
+    route: !hasRoute(run),
+    title: !title.trim(),
+    place: !place.trim(),
+    date: !details.date,
+    clock: !details.clock,
+    temp: !details.temp,
+  };
 
-  return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.header}>
+  const arrival = arrived && <Text style={styles.arrived}>🎉 ขบวนรถด่วนถึงสถานี{arrived.name}แล้ว{sound}</Text>;
+  const hint = (photo || decorating) && (
+    <Text style={[styles.small, styles.tip]}>
+      {!decorating ? 'ลากเพื่อขยับรูป กางสองนิ้วเพื่อซูม 🐾' : photo ? 'ลากได้ทั้งสติกเกอร์และรูป กางสองนิ้วเพื่อซูมรูป 🐾' : `ลากสติกเกอร์ไปแปะตรงไหนก็ได้${sound} 🐾`}
+    </Text>
+  );
+  const preview = (
+    <View
+      style={[
+        styles.stage,
+        beside
+          ? { flexGrow: 1, justifyContent: 'center', paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left }
+          : { marginHorizontal: Math.min(0, (COLUMN - width) / 2) }, // จอกว้างกว่าคอลัมน์ สีพื้นยังเต็มจอ
+        recording && { pointerEvents: 'none' },
+      ]}
+    >
+      {!beside && arrival}
+      <View {...pan.panHandlers} style={[styles.preview, { width: previewWidth, height: previewHeight }, WEB && photo && NO_BROWSER_GESTURES]}>
+        <View style={{ width: cardWidth, height: cardHeight, transformOrigin: 'top left', transform: [{ scale: shrink }] }}>
+          <View
+            ref={card}
+            collapsable={false}
+            style={{ width: cardWidth, height: cardHeight, overflow: 'hidden', backgroundColor: color.fur }}
+          >
+            <template.Card
+              run={run}
+              title={title.trim()}
+              place={place.trim()}
+              {...details}
+              hands={hands}
+              width={cardWidth}
+              height={cardHeight}
+              photo={
+                <View
+                  style={[styles.fill, { overflow: 'hidden', backgroundColor: color.pad }]}
+                  onLayout={(e) => setBox(e.nativeEvent.layout)}
+                >
+                  {at && (
+                    // ขยับด้วย transform เท่านั้น ถ้าเปลี่ยน width/height iOS จะถอดรหัสรูปใหม่ทุกเฟรม
+                    // วางไว้ที่ซูม 2 เท่า รูปจึงยังคมตอนกางนิ้ว
+                    <Picture
+                      source={{ uri: photo.uri }}
+                      onLoadStart={() => setLoading(true)}
+                      onLoadEnd={() => setLoading(false)}
+                      style={{
+                        position: 'absolute',
+                        width: (at.width / framing.zoom) * 2,
+                        height: (at.height / framing.zoom) * 2,
+                        left: box.width / 2 - at.width / framing.zoom,
+                        top: box.height / 2 - at.height / framing.zoom,
+                        transform: [
+                          { translateX: (0.5 - at.x) * at.width },
+                          { translateY: (0.5 - at.y) * at.height },
+                          { scale: framing.zoom / 2 },
+                        ],
+                      }}
+                    />
+                  )}
+                </View>
+              }
+            />
+          </View>
+        </View>
+        {!photo && (
+          // แบบสติกเกอร์ต้องเหลือที่ให้ลากสติกเกอร์ ปุ่มจึงเท่าตัวหนังสือ
+          <Pressable accessibilityRole="button" accessibilityLabel="ใส่รูปของวันนี้" disabled={busy !== null} onPress={pickPhoto} style={decorating ? styles.hintSmall : styles.hint}>
+            <Text style={[styles.hintText, (short || width < 375) && styles.hintTight]}>{decorating ? 'ใส่รูป 📸' : 'แตะใส่รูปวันนี้ 📸'}</Text>
+          </Pressable>
+        )}
+        {recording && <canvas ref={stage} width={1080} height={format.height} style={{ position: 'absolute', width: '100%', height: '100%' }} />}
+      </View>
+      {!beside && hint}
+    </View>
+  );
+
+  const tools = (
+    <SafeAreaView edges={beside ? ['top', 'right', 'bottom'] : undefined} style={beside ? { width: side + insets.right } : styles.fill}>
+      <View style={[styles.header, styles.column]}>
         <Pressable accessibilityRole="button" accessibilityLabel="กลับ" onPress={onBack} style={styles.back}>
           <Text style={styles.buttonText}>🏠 กลับ</Text>
         </Pressable>
@@ -418,86 +631,27 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
       <ScrollView
         ref={scroll}
         style={styles.fill}
-        contentContainerStyle={[styles.content, recording && { pointerEvents: 'none' }]}
+        contentContainerStyle={[styles.content, styles.column, recording && { pointerEvents: 'none' }]}
         scrollEnabled={!dragging}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         // บนเว็บคีย์บอร์ดทำให้หน้าเลื่อนเอง ถ้าตั้ง on-drag คีย์บอร์ดจะปิดทันทีที่เปิด
         keyboardDismissMode={WEB ? 'none' : 'on-drag'}
       >
-        <View style={styles.stage}>
-          {arrived && <Text style={styles.arrived}>🎉 รอบนี้พารถด่วนมาถึงสถานี{arrived.name}แล้วเมี้ยว</Text>}
-          <View {...pan.panHandlers} style={[styles.preview, { width: previewWidth, height: previewHeight }, WEB && photo && NO_BROWSER_GESTURES]}>
-            <View style={{ width: cardWidth, height: cardHeight, transformOrigin: 'top left', transform: [{ scale: shrink }] }}>
-              <View
-                ref={card}
-                collapsable={false}
-                style={{ width: cardWidth, height: cardHeight, overflow: 'hidden', backgroundColor: color.fur }}
-              >
-                <template.Card
-                  run={run}
-                  title={title.trim()}
-                  place={place.trim()}
-                  hands={hands}
-                  width={cardWidth}
-                  height={cardHeight}
-                  photo={
-                    <View
-                      style={[styles.fill, { overflow: 'hidden', backgroundColor: color.pad }]}
-                      onLayout={(e) => setBox(e.nativeEvent.layout)}
-                    >
-                      {at && (
-                        // ขยับด้วย transform เท่านั้น ถ้าเปลี่ยน width/height iOS จะถอดรหัสรูปใหม่ทุกเฟรม
-                        // วางไว้ที่ซูม 2 เท่า รูปจึงยังคมตอนกางนิ้ว
-                        <Picture
-                          source={{ uri: photo.uri }}
-                          onLoadStart={() => setLoading(true)}
-                          onLoadEnd={() => setLoading(false)}
-                          style={{
-                            position: 'absolute',
-                            width: (at.width / framing.zoom) * 2,
-                            height: (at.height / framing.zoom) * 2,
-                            left: box.width / 2 - at.width / framing.zoom,
-                            top: box.height / 2 - at.height / framing.zoom,
-                            transform: [
-                              { translateX: (0.5 - at.x) * at.width },
-                              { translateY: (0.5 - at.y) * at.height },
-                              { scale: framing.zoom / 2 },
-                            ],
-                          }}
-                        />
-                      )}
-                    </View>
-                  }
-                />
-              </View>
-            </View>
-            {!photo && (
-              // แบบสติกเกอร์ต้องเหลือที่ให้ลากสติกเกอร์ ปุ่มจึงเท่าตัวหนังสือ
-              <Pressable accessibilityRole="button" disabled={busy !== null} onPress={pickPhoto} style={decorating ? styles.hintSmall : styles.hint}>
-                <Text style={styles.hintText}>แตะตรงนี้ ใส่รูปของวันนี้ 📸</Text>
-              </Pressable>
-            )}
-            {recording && <canvas ref={stage} width={1080} height={format.height} style={{ position: 'absolute', width: '100%', height: '100%' }} />}
-          </View>
-          {(photo || decorating) && (
-            <Text style={styles.small}>
-              {!decorating ? 'ลากเพื่อขยับรูป กางสองนิ้วเพื่อซูม 🐾' : photo ? 'ลากได้ทั้งสติกเกอร์และรูป กางสองนิ้วเพื่อซูมรูป 🐾' : 'ลากสติกเกอร์ไปแปะตรงไหนก็ได้เมี้ยว 🐾'}
-            </Text>
-          )}
-        </View>
+        {beside ? (arrival || hint) && <View style={styles.group}>{arrival}{hint}</View> : preview}
 
         <View style={styles.row}>
           <Button look="soft" label="เลือกรูป" emoji="🖼️" onPress={pickPhoto} disabled={busy !== null} />
           <Button look="soft" label="ถ่ายรูป" emoji="📸" onPress={takePhoto} disabled={busy !== null} />
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.thumbs, wide && !short && styles.wrap]}>
           {TEMPLATES.map((item) => (
             <Thumb
               key={item.name}
               item={item}
               run={run}
+              {...details}
               uri={photo?.uri}
               selected={item === template}
               left={Math.max(0, (item.unlockAt ?? 0) * 1000 - total)}
@@ -542,12 +696,80 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
             </>
           )}
         </View>
+
+        <View style={styles.group}>
+          <Text style={[styles.label, styles.inset]}>วันเวลาและอากาศ 📅</Text>
+          <Chips>
+            {DETAILS.map(({ name, label, piece }) => {
+              // ขึ้นตามที่เห็นบนการ์ดจริง ปิดสติกเกอร์ไปแล้วชิปนี้ก็ดับด้วย
+              const on = show[name] && !empty[piece] && (!decorating || stickers[piece].on);
+              return (
+                <Chip
+                  key={name}
+                  label={label}
+                  selected={on}
+                  onPress={() => (name === 'temp' && !/\d/.test(temp) ? tempField.current?.focus() : put(name, !on))}
+                />
+              );
+            })}
+          </Chips>
+          <View style={styles.field}>
+            <Text style={styles.label}>วันและเวลาบนการ์ด 🕕</Text>
+            {WEB ? (
+              <input
+                type="datetime-local"
+                aria-label="วันและเวลาบนการ์ด"
+                value={when}
+                max="9999-12-31T23:59"
+                onChange={(e) => retime(e.target.value)}
+                // ระหว่างพิมพ์วันที่ยังไม่ครบค่าจะว่างชั่วคราว จึงเติมเวลาจริงกลับตอนออกจากช่อง
+                onBlur={() => when || setWhen(start)}
+                style={DATE_INPUT}
+              />
+            ) : (
+              // shortcut: บนเครื่องจริงดูได้อย่างเดียว ต้องลง datetimepicker เมื่อออกแอป iOS
+              <Text style={styles.small}>{inline(...Object.values(cardDetails(start, { ...SHOW, clock: true }, '')))}</Text>
+            )}
+            {when !== start && (
+              <Pressable accessibilityRole="button" accessibilityLabel="กลับเป็นเวลาจริง" onPress={() => setWhen(start)} style={styles.settings}>
+                <Text style={[styles.buttonText, { textDecorationLine: 'underline' }]}>กลับเป็นเวลาจริง ↩️</Text>
+              </Pressable>
+            )}
+          </View>
+          <View style={styles.field}>
+            <Text style={styles.label}>อุณหภูมิ °C 🌡️</Text>
+            <View style={styles.weather}>
+              <TextInput
+                ref={tempField}
+                accessibilityLabel="อุณหภูมิ °C"
+                value={temp}
+                onChangeText={typeTemp}
+                // แป้นตัวเลขล้วนของ iPhone ไม่มีเครื่องหมายลบ
+                keyboardType="numbers-and-punctuation"
+                placeholder="29"
+                placeholderTextColor={color.ash}
+                returnKeyType="done"
+                style={[styles.input, { width: 92 }]}
+              />
+              {run.points.length > 0 && <Button look="soft" label="ถามอากาศให้" emoji="🌡️" onPress={askWeather} disabled={locked} />}
+            </View>
+            {run.points.length > 0 && (
+              <>
+                <Text style={styles.small}>ส่งแค่ตำแหน่งคร่าว ๆ (ราว 10 กม.) กับวันที่บนการ์ดไปถาม Open-Meteo ตอนแตะเท่านั้น{sound}</Text>
+                <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://open-meteo.com/')} style={styles.credit}>
+                  <Text style={[styles.small, { textDecorationLine: 'underline' }]}>ข้อมูลอากาศจาก Open-Meteo.com (CC BY 4.0)</Text>
+                </Pressable>
+              </>
+            )}
+          </View>
+        </View>
       </ScrollView>
 
       <View style={styles.footer}>
-        {busy && busy !== 'รอ' && <Loading label={`รถด่วนกำลังทำ${busy}`} />}
+        {asking && <Loading label={`${pet.name}กำลังถามอากาศ`} />}
+        {making && <Loading label={recording ? `${pet.name}กำลังทำวิดีโอ เปิดหน้านี้ค้างไว้นะ` : `${pet.name}กำลังทำรูป`} />}
         {note && (
-          <View role="alert" style={styles.note}>
+          <View role="alert" style={[styles.note, styles.column]}>
             <Text style={styles.noteText}>{note.text}</Text>
             {note.settings && (
               <Pressable accessibilityRole="button" onPress={() => Linking.openSettings()} style={styles.settings}>
@@ -556,7 +778,7 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
             )}
           </View>
         )}
-        <View style={styles.row}>
+        <View style={[styles.row, styles.column]}>
           {WEB ? (
             <>
               {canFilm && (
@@ -574,11 +796,19 @@ export function CardScreen({ run, runs, onBack }: { run: Run; runs: Run[]; onBac
       </View>
     </SafeAreaView>
   );
+
+  return (
+    <View style={[styles.screen, beside && { flexDirection: 'row' }]}>
+      {beside && preview}
+      {tools}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  screen: { flex: 1, backgroundColor: color.fur },
+  screen: { flex: 1, overflow: 'hidden', backgroundColor: color.fur },
+  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 8 },
   back: { minWidth: 44, minHeight: 44, justifyContent: 'center' },
   formats: { flexDirection: 'row', borderRadius: 22, backgroundColor: color.padSoft },
@@ -587,7 +817,7 @@ const styles = StyleSheet.create({
   stage: { alignItems: 'center', gap: 8, paddingVertical: 16, backgroundColor: color.padSoft },
   preview: { borderRadius: 14, overflow: 'hidden' },
   hint: { ...StyleSheet.absoluteFill, alignItems: 'center', paddingTop: '50%' },
-  hintSmall: { position: 'absolute', top: '40%', alignSelf: 'center', minHeight: 44 },
+  hintSmall: { position: 'absolute', top: '46%', left: '8%', minHeight: 44 }, // ช่องเดียวที่ไม่มีสติกเกอร์อยู่เลยตอนเปิดครบ
   hintText: {
     overflow: 'hidden',
     paddingHorizontal: 16,
@@ -599,9 +829,10 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     color: color.soot,
   },
+  hintTight: { paddingHorizontal: 8, fontSize: 13, lineHeight: 22, textAlign: 'center' },
   row: { flexDirection: 'row', gap: 12, paddingHorizontal: 20 },
   button: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 25, borderWidth: 2, borderColor: 'transparent' },
-  main: { backgroundColor: color.ginger },
+  main: { minWidth: 160, backgroundColor: color.ginger }, // จอกว้าง 320 ข้อความยังอยู่บรรทัดเดียว
   soft: { backgroundColor: color.pad },
   line: { borderColor: color.soot },
   buttonText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
@@ -626,10 +857,12 @@ const styles = StyleSheet.create({
   },
   arrived: { paddingHorizontal: 20, fontFamily: font.textBold, fontSize: 16, lineHeight: 26, textAlign: 'center', color: color.soot },
   small: { fontFamily: font.textMed, fontSize: 14, lineHeight: 22, color: color.ash },
+  tip: { paddingHorizontal: 20, textAlign: 'center' },
   group: { gap: 8 },
   inset: { marginHorizontal: 20 },
   chips: { gap: 8, paddingHorizontal: 20 },
-  chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1.5, borderColor: color.ash, borderRadius: 22 },
+  wrap: { width: '100%', flexWrap: 'wrap' }, // จอใหญ่ขึ้นบรรทัดใหม่ เมาส์เลื่อนข้างไม่ถนัด
+  chip: { minWidth: 44, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1.5, borderColor: color.ash, borderRadius: 22 },
   chipText: { fontFamily: font.textMed, fontSize: 15, lineHeight: 24, color: color.soot },
   credit: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   field: { gap: 6, paddingHorizontal: 20 },
@@ -644,8 +877,23 @@ const styles = StyleSheet.create({
     fontSize: 17,
     color: color.soot,
   },
+  weather: { flexDirection: 'row', gap: 12 },
   footer: { gap: 8, paddingVertical: 10, borderTopWidth: 1, borderColor: color.line, backgroundColor: color.fur },
   note: { paddingHorizontal: 20 },
   noteText: { fontFamily: font.textMed, fontSize: 15, lineHeight: 24, color: color.soot },
   settings: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
 });
+
+// ปิดหน้าตาเดิมของ Safari ไม่งั้นช่องกว้างตามใจตัวเองจนล้นขอบจอ
+const DATE_INPUT = {
+  ...styles.input,
+  boxSizing: 'border-box',
+  width: '100%',
+  minWidth: 0,
+  margin: 0,
+  padding: '0 16px',
+  borderStyle: 'solid',
+  backgroundColor: 'transparent',
+  appearance: 'none',
+  textAlign: 'left',
+} as CSSProperties;

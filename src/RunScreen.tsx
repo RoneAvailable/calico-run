@@ -9,13 +9,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { COLUMN, useLayout } from './layout';
 import { log } from './log';
 import { Patch } from './Patches';
 import { saveDraft, type Draft } from './store';
+import { mood, pet, sound } from './pets';
 import { color, font } from './theme';
 import {
   addFix,
@@ -35,6 +36,9 @@ import {
 // resumedAt เป็น null ตอนพัก
 type Session = Draft & { resumedAt: number | null };
 
+const SIDE = 264; // ช่องข้อความกับปุ่ม ตอนวางจอแนวนอน
+const UNIT = 34; // บรรทัดคำว่ากิโลเมตร
+
 const elapsed = (s: Session, now: number) =>
   s.activeMs + (s.resumedAt === null ? 0 : Math.max(0, now - s.resumedAt));
 
@@ -52,7 +56,8 @@ export function RunScreen({
   onFinish(run: Run): void;
   onExit(): void;
 }) {
-  const { width, height } = useWindowDimensions();
+  const { width, height, wide, short } = useLayout();
+  const [heroRoom, setHeroRoom] = useState(Infinity);
   const insets = useSafeAreaInsets();
   const [permission, askPermission] = Location.useForegroundPermissions({ request: true });
   // เพิ่มค่านี้เพื่อเปิด GPS และขอไม่ให้จอดับใหม่ทั้งคู่
@@ -207,98 +212,135 @@ export function RunScreen({
   const lostMs = session?.track.lostMs ?? 0;
   const activeMs = session ? elapsed(session, now) : 0;
   const km = Math.floor(distance / 1000);
-  // วัดแล้ว 99.99 กว้าง 2.25 เท่าของขนาดตัวอักษร
-  const heroSize = Math.min((width - 32) / 2.25, height * 0.26);
+  const kmText = formatKm(distance);
+  const times = [
+    formatTime(activeMs),
+    formatPace(running ? recentPace(session.track.points, now) : null),
+    formatPace(pace(distance, activeMs)),
+  ];
+  const room = short ? width - insets.left - insets.right - SIDE : width;
+  // วัดแล้ว 99.99 กว้าง 2.25 เท่าของขนาดตัวอักษร ครบร้อยโลกว้างขึ้นอีกครึ่งเท่า
+  const heroMax = Math.min((room - 32) / (kmText.length > 5 ? 2.78 : 2.25), short ? height : height * (wide ? 0.36 : 0.26));
+  // ตัวเลขได้ที่ก่อนรอยเปรอะเสมอ และหดเองเมื่อข้อความข้างล่างยาว ปุ่มหลักจึงไม่ถูกดันตกจอ
+  const heroSize = Math.min(heroMax, heroRoom);
+  const statSize = Math.min(44, (room - 48) / (0.46 * times.join('').length));
 
-  let status = 'รถด่วนกำลังดมหาสัญญาณ GPS 🐽';
+  let status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose}`;
   if (denied && Platform.OS === 'web')
-    status = '🙀 แอปยังดูตำแหน่งไม่ได้ เปิดที่ ตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari แล้วกดโหลดใหม่';
-  else if (denied) status = '🙀 แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะเมี้ยว';
-  else if (notice === 'empty') status = 'ยังไม่ได้ออกก้าวเลย 😹 จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้';
-  else if (running) status = silent ? '🙀 สัญญาณ GPS หาย ตอนนี้ยังไม่นับระยะ' : '';
+    status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เปิดที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari แล้วกดโหลดใหม่`;
+  else if (denied) status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ${sound}`;
+  else if (notice === 'empty') status = `ยังไม่ได้ออกก้าวเลย ${mood.laugh} จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้`;
+  else if (running) status = silent ? `${mood.shock} สัญญาณ GPS หาย ตอนนี้ยังไม่นับระยะ` : '';
   // เว็บไม่บอกว่าปิดตำแหน่งแบบแม่นยำไว้ แต่ค่าที่ได้จะคลาดเป็นกิโล
   else if (permission?.ios?.accuracy === 'reduced' || (gps?.accuracy ?? 0) > 1000)
-    status = 'แอปเห็นแค่ตำแหน่งคร่าว ๆ จะไม่นับระยะ ช่วยเปิดตำแหน่งที่ตั้งจริงในการตั้งค่านะเมี้ยว';
-  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร ออกตัวได้เลยเมี้ยว 😺`;
+    status = `แอปเห็นแค่ตำแหน่งคร่าว ๆ จะไม่นับระยะ ช่วยเปิดตำแหน่งที่ตั้งจริงในการตั้งค่านะ${sound}`;
+  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร ออกตัวได้เลย${sound} ${mood.hi}`;
   else if (gps?.accuracy && gps.accuracy > 0)
-    status = `รถด่วนกำลังดมหาสัญญาณ GPS 🐽 ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
+    status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose} ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
   const unfinished =
     draft && session?.track === draft.track
       ? `😴 รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} หยุดนับอยู่`
       : '';
   const lost = `สัญญาณหายไปรวม ${formatTime(lostMs)} ระยะอาจน้อยกว่าจริง`;
 
+  // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว เหลือที่ให้ข้อความสถานะ
+  const keepOn = (height >= 620 || running || (!session && !denied)) && (
+    <Text style={styles.keepOn}>👀 เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับระยะ</Text>
+  );
+  const notes = [unfinished, status, lostMs > 0 && lost].filter(Boolean).join('\n');
+
   return (
-    <View style={[styles.page, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }]}>
-      <ScrollView contentContainerStyle={styles.numbers} alwaysBounceVertical={false}>
-        <Text style={styles.keepOn}>👀 เปิดหน้าจอค้างไว้นะเมี้ยว ล็อกจอแล้วจะไม่นับระยะ</Text>
-        <Smudges km={km} band={0} />
-        <View accessible>
+    <View
+      style={[
+        styles.page,
+        short && styles.row,
+        { paddingTop: insets.top + 8, paddingBottom: insets.bottom + (short ? 12 : 16), paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+    >
+      <ScrollView contentContainerStyle={[styles.numbers, short && styles.middle]} alwaysBounceVertical={false}>
+        {!short && keepOn}
+        {!short && <Smudges km={km} band={0} />}
+        <View
+          accessible
+          style={[styles.distance, { maxHeight: heroMax + UNIT }]}
+          onLayout={(e) => setHeroRoom(e.nativeEvent.layout.height - UNIT)}
+        >
           <Text
             allowFontScaling={false}
             numberOfLines={1}
             style={[styles.hero, { fontSize: heroSize, lineHeight: heroSize }]}
           >
-            {formatKm(distance)}
+            {kmText}
           </Text>
-          <Text style={styles.heroUnit}>กิโลเมตร</Text>
+          <Text allowFontScaling={false} style={styles.heroUnit}>
+            กิโลเมตร
+          </Text>
         </View>
         <View style={styles.stats}>
-          <Stat value={formatTime(activeMs)} label="เวลา" />
-          <Stat
-            value={formatPace(running ? recentPace(session.track.points, now) : null)}
-            label={'ตอนนี้\nนาที/กม.'}
-          />
-          <Stat value={formatPace(pace(distance, activeMs))} label={'เฉลี่ย\nนาที/กม.'} />
+          <Stat value={times[0]} size={statSize} label="เวลา" />
+          <Stat value={times[1]} size={statSize} label={'ตอนนี้\nนาที/กม.'} />
+          <Stat value={times[2]} size={statSize} label={'เฉลี่ย\nนาที/กม.'} />
         </View>
-        <Smudges km={km} band={1} />
+        {!short && <Smudges km={km} band={1} />}
       </ScrollView>
 
-      <Text style={styles.status}>{[unfinished, status, lostMs > 0 && lost].filter(Boolean).join('\n')}</Text>
-      {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
-      <View style={styles.side}>
-        {!session && <Button label="กลับหน้าแรก" emoji="🏠" kind="soft" onPress={onExit} />}
-        {session && !running && notice !== 'discard' && (
+      <View style={short ? styles.beside : styles.controls}>
+        {short ? (
           <>
-            <Button
-              label="ทิ้งรอบนี้"
-              emoji="🗑️"
-              kind="soft"
-              onPress={() => (distance > 0 ? setNotice('discard') : discard())}
-            />
-            <Button label="จบการวิ่ง" emoji="🏁" kind="dark" onPress={finish} />
+            <Smudges km={km} />
+            <ScrollView style={styles.notes} alwaysBounceVertical={false}>
+              {notes !== '' && <Text style={[styles.status, styles.statusShort]}>{notes}</Text>}
+              {keepOn}
+            </ScrollView>
           </>
-        )}
-        {notice === 'discard' && (
-          <>
-            <Text style={styles.question}>
-              🙀 ทิ้ง {formatKm(distance)} กม. เลยไหม{'\n'}เอากลับไม่ได้นะเมี้ยว
-            </Text>
-            <Button label="ทิ้งเลย" emoji="🗑️" kind="dark" onPress={discard} />
-          </>
-        )}
-      </View>
-      <View style={styles.bottom}>
-        {running ? (
-          <Button label="พัก" emoji="😽" onPress={pause} />
-        ) : notice === 'discard' ? (
-          <Button label="เก็บไว้" emoji="😻" onPress={() => setNotice(null)} />
-        ) : denied && Platform.OS === 'web' ? (
-          <Button label="โหลดใหม่" emoji="🔄" onPress={() => window.location.reload()} />
-        ) : denied ? (
-          <Button label="เปิดการตั้งค่า" emoji="⚙️" onPress={() => Linking.openSettings()} />
         ) : (
-          <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!granted} />
+          <Text style={styles.status}>{notes}</Text>
         )}
+        {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
+        <View style={[styles.side, short && styles.wrap]}>
+          {!session && <Button label="กลับหน้าแรก" emoji="🏠" kind="soft" onPress={onExit} />}
+          {session && !running && notice !== 'discard' && (
+            <>
+              <Button
+                label="ทิ้งรอบนี้"
+                emoji="🗑️"
+                kind="soft"
+                onPress={() => (distance > 0 ? setNotice('discard') : discard())}
+              />
+              <Button label="จบการวิ่ง" emoji="🏁" kind="dark" onPress={finish} />
+            </>
+          )}
+          {notice === 'discard' && (
+            <>
+              <Text style={[styles.question, short && styles.questionShort]}>
+                {mood.shock} ทิ้ง {formatKm(distance)} กม. เลยไหม{'\n'}เอากลับไม่ได้นะ{sound}
+              </Text>
+              <Button label="ทิ้งเลย" emoji="🗑️" kind="dark" onPress={discard} />
+            </>
+          )}
+        </View>
+        <View style={[styles.bottom, short && styles.bottomShort]}>
+          {running ? (
+            <Button label="พัก" emoji={mood.rest} onPress={pause} />
+          ) : notice === 'discard' ? (
+            <Button label="เก็บไว้" emoji={mood.love} onPress={() => setNotice(null)} />
+          ) : denied && Platform.OS === 'web' ? (
+            <Button label="โหลดใหม่" emoji="🔄" onPress={() => window.location.reload()} />
+          ) : denied ? (
+            <Button label="เปิดการตั้งค่า" emoji="⚙️" onPress={() => Linking.openSettings()} />
+          ) : (
+            <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!granted} />
+          )}
+        </View>
       </View>
     </View>
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+function Stat({ value, size, label }: { value: string; size: number; label: string }) {
   return (
     <View accessible style={styles.stat}>
-      <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={styles.statValue}>
+      <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={[styles.statValue, { fontSize: size }]}>
         {value}
       </Text>
       <Text style={styles.statLabel}>{label}</Text>
@@ -334,23 +376,24 @@ function Button({
   );
 }
 
-/** แถบรอยเปรอะเหนือและใต้ตัวเลข ในแถบไม่มีตัวหนังสือ รอยจึงไม่มีทางไปอยู่หลังข้อความ */
-const Smudges = memo(function Smudges({ km, band }: { km: number; band: 0 | 1 }) {
-  const { width } = useWindowDimensions();
-  const [height, setHeight] = useState(0);
+/** แถบรอยเปรอะ แนวตั้งแบ่งครึ่งไว้เหนือและใต้ตัวเลข แนวนอนรวมเป็นแถบเดียวเหนือปุ่ม ในแถบไม่มีตัวหนังสือ รอยจึงไม่มีทางไปอยู่หลังข้อความ */
+const Smudges = memo(function Smudges({ km, band }: { km: number; band?: 0 | 1 }) {
+  const [{ width, height }, setBox] = useState({ width: 0, height: 0 });
   const big = Math.min(height, 170);
   const small = big * 0.55;
-  const marks = Array.from({ length: km }, (_, i) => i).filter((i) => Math.floor(i / 2) % 2 === band);
+  const marks = Array.from({ length: km }, (_, i) => i).filter((i) => band === undefined || Math.floor(i / 2) % 2 === band);
   return (
-    <View style={styles.band} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-      {height > 0 &&
+    <View style={styles.band} onLayout={(e) => setBox(e.nativeEvent.layout)}>
+      {height >= 24 &&
         marks.map((index, n) => {
           // สองรอยแรกเกาะขอบจอคนละข้าง รอยต่อไปเล็กลงและกระจายทั่วแถบโดยไม่ซ้ำที่เดิม
           const edge = n < 2;
           const left = edge
-            ? (n + band) % 2
+            ? (n + (band ?? 0)) % 2
               ? width - big * 0.75
-              : -big * 0.25
+              : band === undefined
+                ? 0 // ซ้ายมือของแถบแนวนอนคือตัวเลข ล้ำออกไปไม่ได้
+                : -big * 0.25
             : ((n * 0.618) % 1) * (width - small);
           const top = edge ? (height - big) / 2 : ((n * 0.755) % 1) * (height - small);
           return (
@@ -364,8 +407,14 @@ const Smudges = memo(function Smudges({ km, band }: { km: number; band: 0 | 1 })
 });
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.fur },
+  // รอยเปรอะยื่นพ้นขอบจอ ถ้าไม่ตัดทิ้ง เบราว์เซอร์มือถือจะย่อทั้งหน้า
+  page: { flex: 1, backgroundColor: color.fur, overflow: 'hidden' },
+  row: { flexDirection: 'row' },
   numbers: { flexGrow: 1 },
+  middle: { justifyContent: 'center' },
+  controls: { width: '100%', maxWidth: COLUMN, alignSelf: 'center' },
+  beside: { width: SIDE },
+  notes: { flexGrow: 0 },
   keepOn: {
     fontFamily: font.textMed,
     fontSize: 16,
@@ -374,8 +423,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingHorizontal: 20,
   },
-  band: { flex: 1, minHeight: 32 },
+  band: { flex: 1, minHeight: 8 },
   smudge: { position: 'absolute' },
+  // โตก่อนแถบรอยเปรอะจนถึง maxHeight แล้วที่เหลือค่อยแบ่งให้แถบ
+  distance: { flexGrow: 1000, flexBasis: 48 + UNIT, justifyContent: 'center' },
   hero: {
     fontFamily: font.numItalic,
     fontVariant: ['tabular-nums'],
@@ -385,16 +436,15 @@ const styles = StyleSheet.create({
   heroUnit: {
     fontFamily: font.textBold,
     fontSize: 22,
-    lineHeight: 34,
+    lineHeight: UNIT,
     color: color.soot,
     textAlign: 'center',
   },
-  stats: { flexDirection: 'row', paddingHorizontal: 16, marginTop: 16, gap: 8 },
+  stats: { flexDirection: 'row', width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 16, marginTop: 16, gap: 8 },
   stat: { flexGrow: 1, flexShrink: 1, alignItems: 'center' },
   statValue: {
     fontFamily: font.num,
     fontVariant: ['tabular-nums'],
-    fontSize: 44,
     lineHeight: 50,
     color: color.soot,
   },
@@ -406,6 +456,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   status: {
+    flexShrink: 0,
     minHeight: 52,
     fontFamily: font.textMed,
     fontSize: 16,
@@ -414,6 +465,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingHorizontal: 20,
   },
+  statusShort: { minHeight: 0, fontSize: 15, lineHeight: 22 },
   side: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -423,7 +475,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   question: { flex: 1, fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
+  wrap: { flexWrap: 'wrap' },
+  questionShort: { flexBasis: '100%', textAlign: 'center' },
   bottom: { flexDirection: 'row', height: 76, marginTop: 12, paddingHorizontal: 20 },
+  bottomShort: { height: 64, marginTop: 8 },
   button: {
     flex: 1,
     minHeight: 56,

@@ -1,16 +1,17 @@
 import { isLoaded, isLoading } from 'expo-font';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Image, Platform, Text, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, LinearGradient, Path, Stop } from 'react-native-svg';
+import { pet } from './pets';
 import { color, font } from './theme';
 
-/** ระหว่างรอ: รถด่วนเดินกับจุดไข่ปลา */
+/** ระหว่างรอ: รถด่วนเดิน น้องตัวอื่นกระโดด กับจุดไข่ปลา */
 export function Loading({ label }: { label: string }) {
   // หน้านี้โชว์ตอนฟอนต์ยังมาไม่ถึงด้วย เว็บจะซ่อนข้อความที่รอฟอนต์อยู่ จึงใช้ฟอนต์ของเครื่องไปก่อน
   const fontFamily = isLoaded(font.textMed) && !isLoading(font.textMed) ? font.textMed : undefined;
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={{ alignItems: 'center' }}>
-      <Rotduan />
+      {pet.id === 'rotduan' ? <Rotduan /> : <Hopper />}
       <Text style={{ fontFamily, fontSize: 16, lineHeight: 26, color: color.soot }}>
         {label}
         <Dots />
@@ -81,7 +82,8 @@ function Art({ box, pivot = [0, 0], children }: { box: number[]; pivot?: number[
   );
 }
 
-function Rotduan() {
+// คืนค่า 0 ถึง 1 วนไปเรื่อย ๆ หยุดนิ่งเมื่อเครื่องตั้งลดการเคลื่อนไหว
+function useStride() {
   const [step] = useState(() => new Animated.Value(0));
   const [walking, setWalking] = useState(false);
 
@@ -103,6 +105,31 @@ function Rotduan() {
     walk.start();
     return () => walk.stop();
   }, [walking, step]);
+  return { step, walking };
+}
+
+// ภาพน้องตัวอื่นมีแต่หน้า จึงให้กระโดดแทนเดิน
+function Hopper() {
+  const { step } = useStride();
+  const move = (inputRange: number[], outputRange: number[] | string[]) => step.interpolate({ inputRange, outputRange: outputRange as number[] });
+  return (
+    <Animated.View
+      style={{
+        height: 90,
+        justifyContent: 'flex-end',
+        transform: [
+          { translateY: move([0, 0.25, 0.5, 0.75, 1], [0, -14, 0, -14, 0]) },
+          { rotate: move([0, 0.25, 0.75, 1], ['0deg', '-8deg', '8deg', '0deg']) },
+        ],
+      }}
+    >
+      <Image source={pet.face!} style={{ width: 84, height: 84 }} accessible={false} />
+    </Animated.View>
+  );
+}
+
+function Rotduan() {
+  const { step, walking } = useStride();
 
   // เฟรมสุดท้ายซ้ำเฟรมแรก วนแล้วไม่กระตุก
   const cycle = <T extends number | string>(at: (frame: number) => T) =>

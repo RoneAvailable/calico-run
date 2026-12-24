@@ -6,6 +6,7 @@ export type Draft = { startedAt: number; activeMs: number; track: Track };
 const RUN = 'calico:run:';
 const DRAFT = 'calico:draft';
 const FEEDBACK = 'calico:feedback';
+const FEEDBACK_DRAFT = 'calico:feedback-draft';
 
 export type Feedback = { t: number; text: string };
 
@@ -53,6 +54,10 @@ export const clearDraft = () => AsyncStorage.removeItem(DRAFT);
 
 export const loadFeedback = async () =>
   (parse(await AsyncStorage.getItem(FEEDBACK), Array.isArray) ?? []).filter(isFeedback).slice(0, 50);
+
+export const loadFeedbackDraft = async () => (await AsyncStorage.getItem(FEEDBACK_DRAFT)) ?? '';
+
+export const saveFeedbackDraft = (text: string) => AsyncStorage.setItem(FEEDBACK_DRAFT, text);
 
 export const saveFeedback = (list: Feedback[]) =>
   AsyncStorage.setItem(FEEDBACK, JSON.stringify(list.slice(0, 50)));

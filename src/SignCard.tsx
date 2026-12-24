@@ -1,21 +1,19 @@
 import { memo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { inline, letters } from './cardDetails';
 import { motion } from './motion';
 import { Patch } from './Patches';
+import { pet } from './pets';
 import { Picture } from './Picture';
 import { color, font } from './theme';
 import { formatKm, formatPace, formatTime, pace, type Run } from './track';
 
 // ทุกขนาดคิดบนการ์ดกว้าง 1080 แล้วคูณ u เหมือน templates.tsx
-type CardProps = { run: Run; title: string; place: string; photo: ReactNode; width: number; height: number };
+type CardProps = { run: Run; title: string; place: string; date: string; clock: string; temp: string; photo: ReactNode; width: number; height: number };
 
-const cat = require('../assets/cat.png');
 const FACE = 490;
 const PEEK = FACE * 0.63; // ใต้ตาแมวอยู่ที่ 63% ของไฟล์รูป ต่ำกว่านั้นป้ายบัง
-
-// สระบนล่างกับวรรณยุกต์ซ้อนอยู่บนพยัญชนะ ไม่กินความกว้าง
-const letters = (text: string) => text.replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length;
 
 function Line({ children, size, face = font.textBold, tint = color.soot, lines = 1 }: {
   children: string;
@@ -73,22 +71,25 @@ const Smudges = memo(function Smudges({ distance, u, bottom }: { distance: numbe
 });
 
 /** ป้ายชื่อสถานีรถไฟ ชื่อสถานที่เป็นชื่อสถานี ระยะที่วิ่งเป็นสถานีปลายทาง */
-export function SignCard({ run, title, place, photo, width, height }: CardProps) {
+export function SignCard({ run, title, place, date, clock, temp, photo, width, height }: CardProps) {
   const u = width / 1080;
-  const name = place || 'รถด่วน';
+  const name = place || pet.name;
   const n = letters(name);
   const long = n > 16;
-  const date = new Date(run.startedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+  const when = inline(date, clock, temp);
   const small = Math.min(38, 1400 / (letters(title) + 10)) * u;
+  // ชื่อกับวันที่อยู่บรรทัดเดียวกันได้ มีเวลาหรืออุณหภูมิด้วยแล้วยาวเกิน จึงแยกบรรทัดและยืดแผ่นล่าง
+  const split = title !== '' && clock + temp !== '';
+  const plate = split ? 256 : 208;
   // สตอรี่มีแถบของแอปทับขอบล่าง ตรงนั้นเหลือแต่เสา
-  const tall = 780 + (height > width * 1.5 ? 150 : 56);
+  const tall = 572 + plate + (height > width * 1.5 ? 150 : 56);
   return (
     <>
       <View {...motion('photo')} style={StyleSheet.absoluteFill}>{photo}</View>
       <Smudges distance={run.distance} u={u} bottom={height - (tall - 150) * u} />
       <View style={{ position: 'absolute', left: 56 * u, bottom: 0, width: 968 * u, height: tall * u }}>
         <View {...motion('pop')} style={{ position: 'absolute', left: 332 * u, top: (54 - PEEK) * u }}>
-          <Picture source={cat} style={{ width: FACE * u, height: FACE * u }} />
+          <Picture source={pet.face!} style={{ width: FACE * u, height: FACE * u }} />
         </View>
         <View {...motion('rise')} style={StyleSheet.absoluteFill}>
           {/* ไม่ใช้ borderWidth เพราะ html2canvas วาดขอบทีละด้าน มุมโค้งจะมีรอยต่อ */}
@@ -98,8 +99,8 @@ export function SignCard({ run, title, place, photo, width, height }: CardProps)
             <Rect x={3} y={57} width={962} height={498} rx={35} fill={color.fur} stroke={color.soot} strokeWidth={6} />
             <Rect x={21.5} y={75.5} width={925} height={461} rx={18.5} fill={color.fur} stroke={color.soot} strokeWidth={11} />
             <Path d="M22 330.5H946" stroke={color.soot} strokeWidth={11} />
-            <Rect y={572} width={968} height={208} rx={30} fill={color.soot} />
-            <Rect x={13.5} y={585.5} width={941} height={181} rx={18} fill="none" stroke={color.fur} strokeWidth={5} />
+            <Rect y={572} width={968} height={plate} rx={30} fill={color.soot} />
+            <Rect x={13.5} y={585.5} width={941} height={plate - 27} rx={18} fill="none" stroke={color.fur} strokeWidth={5} />
           </Svg>
           <View {...motion('fade')} style={{ position: 'absolute', left: 27 * u, right: 27 * u, top: 81 * u, height: 244 * u, paddingHorizontal: (long ? 40 : 0) * u, justifyContent: 'center' }}>
             <Line size={(long ? Math.min(76, 1900 / n) : Math.min(160, 1350 / n)) * u} lines={long ? 2 : 1}>{name}</Line>
@@ -132,7 +133,7 @@ export function SignCard({ run, title, place, photo, width, height }: CardProps)
               </View>
             </View>
           </View>
-          <View style={{ position: 'absolute', left: 0, right: 0, top: 572 * u, height: 208 * u, justifyContent: 'center' }}>
+          <View style={{ position: 'absolute', left: 0, right: 0, top: 572 * u, height: plate * u, justifyContent: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 16 * u }}>
               <Line size={34 * u} tint={color.pad}>เวลา</Line>
               <Line size={88 * u} face={font.num} tint={color.fur}>{formatTime(run.activeMs)}</Line>
@@ -141,14 +142,14 @@ export function SignCard({ run, title, place, photo, width, height }: CardProps)
               <Line size={88 * u} face={font.num} tint={color.fur}>{formatPace(pace(run.distance, run.activeMs))}</Line>
               <Line size={34 * u} tint={color.pad}>/กม.</Line>
             </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 28 * u }}>
+            <View style={{ flexDirection: split ? 'column' : 'row', justifyContent: 'center', gap: (split ? 0 : 28) * u }}>
               {title !== '' && <Line size={small} tint={color.fur}>{title}</Line>}
-              <Line size={small} face={font.textMed} tint={color.pad}>{date}</Line>
+              {when !== '' && <Line size={small} face={font.textMed} tint={color.pad}>{when}</Line>}
             </View>
           </View>
         </View>
-        <Paw left={356} u={u} fill={color.fur} />
-        <Paw left={696} u={u} fill={color.ginger} />
+        <Paw left={356} u={u} fill={pet.paws[0]} />
+        <Paw left={696} u={u} fill={pet.paws[1]} />
       </View>
     </>
   );

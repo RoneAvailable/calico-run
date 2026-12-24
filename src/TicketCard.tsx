@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { motion } from './motion';
 import { Patch } from './Patches';
+import { pet } from './pets';
 import { Picture } from './Picture';
 import { Pin } from './Pin';
 import type { Template } from './templates';
@@ -26,7 +27,7 @@ function Ink({ children, size, face = font.textMed, tint = color.soot }: { child
 function Row({ label, u, children }: { label: string; u: number; children: ReactNode }) {
   return (
     <View style={{ height: ROW * u, flexDirection: 'row', alignItems: 'center', gap: 12 * u }}>
-      <View style={{ width: 118 * u }}>
+      <View style={{ minWidth: 118 * u }}>
         <Ink size={28 * u} tint={color.ash}>{label}</Ink>
       </View>
       {children}
@@ -58,9 +59,9 @@ const Punches = memo(function Punches({ distance, u }: { distance: number; u: nu
 });
 
 /** ตั๋วรถไฟกระดาษแข็งวางทับขอบล่างของรูป */
-export function TicketCard({ run, title, place, photo, width, height }: ComponentProps<Template['Card']>) {
+export function TicketCard({ run, title, place, date, clock, temp, photo, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
-  const rows = (title ? 1 : 0) + (place ? 1 : 0);
+  const rows = (title ? 1 : 0) + (place ? 1 : 0) + (clock || temp ? 1 : 0);
   const tall = 572 + rows * ROW;
   const tear = tall - STUB;
   // สตอรี่มีแถบของแอปทับขอบล่าง 150 รอยเจาะอยู่ใต้แถบนั้นได้ แต่ข้อความต้องพ้น
@@ -74,7 +75,7 @@ export function TicketCard({ run, title, place, photo, width, height }: Componen
       <View {...motion('still')} style={[StyleSheet.absoluteFill, { backgroundColor: color.soot }]} />
       <View {...motion('photo')} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: top + 200 * u }}>{photo}</View>
       <View {...motion('pop')} style={{ position: 'absolute', right: 76 * u, top: top - 222 * u }}>
-        <Picture source={require('../assets/cat.png')} style={{ width: 350 * u, height: 350 * u }} />
+        <Picture source={pet.face!} style={{ width: 350 * u, height: 350 * u }} />
       </View>
       <View {...motion('rise')} style={{ position: 'absolute', left: 48 * u, top, width: 984 * u, height: tall * u }}>
         <Svg width={984 * u} height={(tall + THICK) * u} viewBox={`0 0 984 ${tall + THICK}`} preserveAspectRatio="none" style={{ position: 'absolute' }}>
@@ -99,13 +100,17 @@ export function TicketCard({ run, title, place, photo, width, height }: Componen
         </View>
         <View {...motion('pop')} style={{ position: 'absolute', right: 55 * u, top: -42 * u }}>
           <Svg width={296 * u} height={72 * u} viewBox="-4 -4 296 72">
-            <Path
-              d="M4 30C4 12 18 4 34 4S64 12 64 30V36C64 52 50 60 34 60S4 52 4 36ZM224 30C224 12 238 4 254 4S284 12 284 30V36C284 52 270 60 254 60S224 52 224 36ZM25 58V44M43 58V44M245 58V44M263 58V44"
-              fill={color.fur}
-              stroke={color.soot}
-              strokeWidth={8}
-              strokeLinecap="round"
-            />
+            {pet.paws.map((fill, i) => (
+              <Path
+                key={i}
+                d="M4 30C4 12 18 4 34 4S64 12 64 30V36C64 52 50 60 34 60S4 52 4 36ZM25 58V44M43 58V44"
+                x={i * 220}
+                fill={fill}
+                stroke={color.soot}
+                strokeWidth={8}
+                strokeLinecap="round"
+              />
+            ))}
           </Svg>
         </View>
         <View {...motion('fade')} style={{ paddingHorizontal: 48 * u, paddingTop: 16 * u }}>
@@ -120,6 +125,18 @@ export function TicketCard({ run, title, place, photo, width, height }: Componen
               <Ink size={(place.length > 24 ? 36 : 44) * u}>{place}</Ink>
             </Row>
           )}
+          <View style={{ flexDirection: 'row', gap: 72 * u }}>
+            {clock !== '' && (
+              <Row label="ออกเดินทาง" u={u}>
+                <Ink size={44 * u}>{clock}</Ink>
+              </Row>
+            )}
+            {temp !== '' && (
+              <Row label="อากาศ" u={u}>
+                <Ink size={44 * u}>{temp}</Ink>
+              </Row>
+            )}
+          </View>
         </View>
         <View {...motion('fade')} style={{ position: 'absolute', left: 48 * u, top: (tear - 214) * u, flexDirection: 'row', alignItems: 'baseline' }}>
           <Text
@@ -149,9 +166,7 @@ export function TicketCard({ run, title, place, photo, width, height }: Componen
               <Path d="M122 72V80M143 54V62M167 54V62M188 72V80" stroke={color.ginger} strokeWidth={20} strokeLinecap="round" />
               <Path d="M155 76C170 76 183 88 183 98C183 109 168 107 155 107S127 109 127 98C127 88 140 76 155 76Z" fill={color.ginger} />
             </Svg>
-            <Ink size={43 * u} face={font.textBold}>
-              {new Date(run.startedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}
-            </Ink>
+            <Ink size={Math.min(43, 560 / date.length) * u} face={font.textBold}>{date || 'ตรวจแล้ว'}</Ink>
           </View>
         </View>
       </View>

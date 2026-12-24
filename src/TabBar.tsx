@@ -1,12 +1,13 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
+import { pet } from './pets';
 import { color, font } from './theme';
 
 const TABS = [
   { name: 'home', label: 'ออกวิ่ง', Icon: Paw },
   { name: 'journey', label: 'เส้นทางรถด่วน', Icon: Train },
-  { name: 'feedback', label: 'บอกรถด่วน', Icon: Bubble },
+  { name: 'feedback', label: `บอก${pet.name}`, Icon: Bubble },
 ] as const;
 export type Tab = (typeof TABS)[number]['name'];
 
@@ -90,13 +91,14 @@ function Bubble({ on }: { on: boolean }) {
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
+    justifyContent: 'center',
     paddingTop: 6,
     paddingHorizontal: 20,
     borderTopWidth: 1,
     borderTopColor: color.line,
     backgroundColor: color.fur,
   },
-  tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
+  tab: { flex: 1, maxWidth: 160, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
   icon: { width: 60, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   iconOn: { backgroundColor: color.padSoft },
   label: { fontFamily: font.textMed, fontSize: 13, lineHeight: 20, color: color.ash },

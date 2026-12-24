@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import app from '../app.json';
+import { COLUMN } from './layout';
 import { clearLog, readLog, type Entry } from './log';
 import { loadFeedback, saveFeedback, type Feedback } from './store';
+import { mood, pet, sound } from './pets';
 import { color, font } from './theme';
 
 const when = (t: number) =>
@@ -66,13 +68,13 @@ export function FeedbackScreen({ text, onText }: { text: string; onText(text: st
         return;
       }
     } catch (error) {
-      if ((error as Error)?.name !== 'AbortError') setNote('ส่งไม่สำเร็จ 😿 ข้อความยังอยู่ ลองอีกครั้งนะ');
+      if ((error as Error)?.name !== 'AbortError') setNote(`ส่งไม่สำเร็จ ${mood.cry} ข้อความยังอยู่ ลองอีกครั้งนะ`);
       return;
     } finally {
       busy.current = false;
     }
     onText('');
-    setNote('ส่งแล้ว ขอบคุณนะเมี้ยว 😻');
+    setNote(`ส่งแล้ว ขอบคุณนะ${sound} ${mood.love}`);
     try {
       const list = [{ t: Date.now(), text: message }, ...(await loadFeedback())];
       await saveFeedback(list);
@@ -84,15 +86,15 @@ export function FeedbackScreen({ text, onText }: { text: string; onText(text: st
 
   return (
     <ScrollView
-      style={styles.page}
+      style={[styles.page, { paddingLeft: insets.left, paddingRight: insets.right }]}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
       <Text style={styles.title} accessibilityRole="header">
-        บอกรถด่วนหน่อย 😺
+        บอก{pet.name}หน่อย {mood.hi}
       </Text>
-      <Text style={styles.body}>เจออะไรแปลก หรืออยากได้อะไรเพิ่ม กระซิบมาเลย 🐱</Text>
+      <Text style={styles.body}>เจออะไรแปลก หรืออยากได้อะไรเพิ่ม กระซิบมาเลย {mood.face}</Text>
       <TextInput
         value={text}
         onChangeText={(value) => {
@@ -102,7 +104,7 @@ export function FeedbackScreen({ text, onText }: { text: string; onText(text: st
         multiline
         maxLength={1000}
         accessibilityLabel="ข้อความความคิดเห็น"
-        placeholder="เช่น กดตรงไหนแล้วงง หรืออยากให้รถด่วนทำอะไรได้อีก"
+        placeholder={`เช่น กดตรงไหนแล้วงง หรืออยากให้${pet.name}ทำอะไรได้อีก`}
         placeholderTextColor={color.ash}
         style={styles.input}
       />
@@ -154,7 +156,7 @@ export function FeedbackScreen({ text, onText }: { text: string; onText(text: st
         <View>
           {asking ? (
             <View style={styles.actions}>
-              <Text style={[styles.strong, styles.flex]}>ล้างบันทึกทั้งหมดไหมเมี้ยว</Text>
+              <Text style={[styles.strong, styles.flex]}>ล้างบันทึกทั้งหมดไหม{sound}</Text>
               <Small label="เก็บไว้" onPress={() => setAsking(false)} />
               <Small
                 label="ล้างเลย"
@@ -184,7 +186,7 @@ export function FeedbackScreen({ text, onText }: { text: string; onText(text: st
               </Text>
             </View>
           ) : (
-            <Text style={styles.small}>ยังไม่มีบันทึก รถด่วนนอนอยู่ 😴</Text>
+            <Text style={styles.small}>ยังไม่มีบันทึก {pet.name}นอนอยู่ 😴</Text>
           )}
           {[...entries].reverse().map((e, i) => (
             <View key={entries.length - i} style={styles.item}>
@@ -227,7 +229,7 @@ function Small({ label, onPress, dark = false }: { label: string; onPress(): voi
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
-  content: { paddingHorizontal: 20, paddingBottom: 24 },
+  content: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 24 },
   flex: { flex: 1 },
   title: { fontFamily: font.textBold, fontSize: 28, lineHeight: 44, color: color.soot },
   body: { fontFamily: font.text, fontSize: 16, lineHeight: 26, color: color.soot },

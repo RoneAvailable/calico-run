@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
 import { kmLeft, progress, STATIONS, totalOf } from './journey';
+import { COLUMN, useLayout } from './layout';
 import { Patch } from './Patches';
+import { mood, pet, sound } from './pets';
 import { color, font } from './theme';
 import { formatKm, type Run } from './track';
 
@@ -17,45 +19,50 @@ const END = TOP + (STATIONS.length - 1) * GAP;
 
 export function JourneyScreen({ runs, unlocks }: { runs: Run[]; unlocks: { km: number; name: string }[] }) {
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { width, height, short } = useLayout();
   const scroll = useRef<ScrollViewInstance>(null);
   const total = totalOf(runs);
   const { at, next, toNext, ratio } = progress(total);
   const last = STATIONS.indexOf(at);
   const train = Math.min(TOP + (last + ratio) * GAP, END);
 
-  // เลื่อนก่อนวาดเฟรมแรก จะได้ไม่เห็นหน้ากระโดด
+  // จอแคบกว่า iPhone ปกติ ขยับรอยเปรอะออกไปทางขอบ ไม่ให้ไปอยู่ใต้ชื่อสถานี
+  const shift = Math.min(0, width - 375);
+
+  // เลื่อนก่อนวาดเฟรมแรก จะได้ไม่เห็นหน้ากระโดด และเลื่อนใหม่เมื่อหมุนจอ รถไฟจะได้ไม่หลุดไปนอกจอ
   useLayoutEffect(() => {
     scroll.current?.scrollTo({ y: train - height * 0.33, animated: false });
-  }, []);
+  }, [height]);
 
   return (
-    <View style={styles.page}>
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-        <View style={{ position: 'absolute', top: insets.top + 20, right: -44 }}>
+    <View style={[styles.page, short && styles.row, { paddingLeft: insets.left, paddingRight: insets.right }]}>
+      <View style={[styles.header, short && styles.headerLeft, { paddingTop: insets.top + 12 }]}>
+        <View style={[{ position: 'absolute' }, short ? { bottom: Math.min(-30, height - 380), right: -30 } : { top: insets.top + 20, right: shift - 44 }]}>
           <Patch index={0} size={132} />
         </View>
-        <View style={{ position: 'absolute', top: insets.top + 24, right: 92 }}>
+        <View style={[{ position: 'absolute' }, short ? { bottom: 24, right: 108 } : { top: insets.top + 24, right: shift + 92 }]}>
           <Patch index={1} size={28} />
         </View>
-        <Text style={styles.label} accessibilityRole="header">
-          รถด่วนวิ่งมาแล้ว 🚂
-        </Text>
-        <Text style={styles.unit}>
-          <Text style={styles.total}>{formatKm(total)}</Text> กม.
-        </Text>
-        <Text style={styles.next}>
-          {next ? (
-            <>
-              อีก <Text style={styles.toNext}>{kmLeft(toNext)}</Text> กม. ถึง{next.name} 🐾
-            </>
-          ) : (
-            `ถึง${at.name}แล้วเมี้ยว 🎉`
-          )}
-        </Text>
+        <View style={styles.column}>
+          <Text style={styles.label} accessibilityRole="header">
+            ขบวนรถด่วนวิ่งมาแล้ว 🚂
+          </Text>
+          <Text style={styles.unit}>
+            <Text style={[styles.total, short && styles.totalShort]}>{formatKm(total)}</Text> กม.
+          </Text>
+          <Text style={styles.next}>
+            {next ? (
+              <>
+                อีก <Text style={styles.toNext}>{kmLeft(toNext)}</Text> กม. ถึง{next.name} 🐾
+              </>
+            ) : (
+              `ถึง${at.name}แล้ว${sound} 🎉`
+            )}
+          </Text>
+        </View>
       </View>
-      <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 24 }}>
-        <Svg width={MARK + 14} height={END + 20} style={styles.line}>
+      <ScrollView ref={scroll} contentContainerStyle={styles.stations}>
+        <Svg width={MARK + 14} height={END + 20} style={{ position: 'absolute' }}>
           {STATIONS.map((station, i) => {
             const y = TOP + i * GAP;
             const here = i <= last;
@@ -70,7 +77,7 @@ export function JourneyScreen({ runs, unlocks }: { runs: Run[]; unlocks: { km: n
           <Track from={TOP - 3} to={train} rail={color.ginger} sleeper={color.soot} />
         </Svg>
         {STATIONS.map((station, i) => (
-          <View key={station.name} style={styles.station}>
+          <View key={station.name} style={[styles.station, shift < 0 && styles.stationNarrow]}>
             <View style={styles.sign}>
               <Text style={[styles.name, i <= last && styles.nameReached]}>{station.name}</Text>
               <Text style={styles.small}>
@@ -81,7 +88,7 @@ export function JourneyScreen({ runs, unlocks }: { runs: Run[]; unlocks: { km: n
               .filter(({ km }) => STATIONS.find((s) => s.km >= km) === station)
               .map(({ name }) => (
                 <Text key={name} style={[styles.unlock, i <= last && styles.unlocked]}>
-                  {i <= last ? `ได้แบบ${name}แล้ว 😻` : `ถึงแล้วได้แบบ${name} 🎁`}
+                  {i <= last ? `ได้แบบ${name}แล้ว ${mood.love}` : `ถึงแล้วได้แบบ${name} 🎁`}
                 </Text>
               ))}
           </View>
@@ -89,7 +96,7 @@ export function JourneyScreen({ runs, unlocks }: { runs: Run[]; unlocks: { km: n
         <View
           accessible
           accessibilityRole="image"
-          accessibilityLabel={`รถด่วนถึง${at.name}แล้ว`}
+          accessibilityLabel={`ขบวนรถด่วนถึง${at.name}แล้ว`}
           style={{ position: 'absolute', left: RAIL - TRAIN / 2, top: train - TRAIN / 2 }}
         >
           <Train />
@@ -115,7 +122,7 @@ function Train() {
     <>
       <Svg width={TRAIN} height={TRAIN} viewBox="0 0 104 104">
         <Path d="M8 90V38C8 13 26 4 52 4S96 13 96 38V90Z" fill={color.ginger} />
-        <Path d="M96 58V38C96 15 80 5 58 4C54 14 64 20 74 20C82 30 80 56 96 58Z" fill={color.soot} />
+        <Path d="M96 58V38C96 15 80 5 58 4C54 14 64 20 74 20C82 30 80 56 96 58Z" fill={pet.palette.patch[1]} />
         <Path d="M8 74C20 68 34 76 52 72S84 70 96 74V90H8Z" fill={color.fur} />
         <Path d="M8 90V38C8 13 26 4 52 4S96 13 96 38V90Z" fill="none" stroke={color.soot} strokeWidth={4} />
         <Rect x={17} y={13} width={70} height={57} rx={16} fill={color.padSoft} stroke={color.soot} strokeWidth={3} />
@@ -123,27 +130,26 @@ function Train() {
         <Circle cx={82} cy={81} r={6} fill={color.eye} stroke={color.soot} strokeWidth={3} />
         <Path d="M4 89H100L92 102H12Z" fill={color.soot} />
       </Svg>
-      <Image source={require('../assets/cat.png')} style={styles.cat} accessible={false} />
+      <Image source={pet.face!} style={styles.cat} accessible={false} />
     </>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: color.line,
-    overflow: 'hidden',
-  },
+  row: { flexDirection: 'row' },
+  header: { paddingBottom: 12, borderBottomWidth: 1, borderColor: color.line, overflow: 'hidden' },
+  headerLeft: { width: '42%', borderBottomWidth: 0, borderRightWidth: 1 },
+  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 20 },
   label: { fontFamily: font.textBold, fontSize: 20, lineHeight: 32, color: color.soot },
   unit: { fontFamily: font.textMed, fontSize: 20, lineHeight: 60, color: color.soot },
   total: { fontFamily: font.numItalic, fontSize: 68 },
+  totalShort: { fontSize: 56 },
   next: { fontFamily: font.textMed, fontSize: 18, lineHeight: 28, color: color.soot },
   toNext: { fontFamily: font.num, fontSize: 22, lineHeight: 22 },
-  line: { position: 'absolute' },
+  stations: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingBottom: 24 },
   station: { height: GAP, top: TOP - 14, marginLeft: MARK + 22, marginRight: 20 },
+  stationNarrow: { marginRight: 12 },
   sign: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   name: { fontFamily: font.textMed, fontSize: 18, lineHeight: 28, color: color.ash },
   nameReached: { fontFamily: font.textBold, color: color.soot },
