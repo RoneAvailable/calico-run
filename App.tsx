@@ -13,6 +13,7 @@ import { CardScreen } from './src/CardScreen';
 import { removeCard } from './src/cardStore';
 import { FeedbackScreen } from './src/FeedbackScreen';
 import { HomeScreen } from './src/HomeScreen';
+import { FIRST_TRIP, type Trip } from './src/journey';
 import { JourneyScreen } from './src/JourneyScreen';
 import { log } from './src/log';
 import { keepFile } from './src/offlineFiles';
@@ -28,8 +29,10 @@ import {
   loadDraft,
   loadFeedbackDraft,
   loadRuns,
+  loadTrip,
   saveFeedbackDraft,
   saveRun,
+  saveTrip,
   type Draft,
 } from './src/store';
 import { TabBar, type Tab } from './src/TabBar';
@@ -102,6 +105,7 @@ async function loadFonts() {
 export default function App() {
   const [fontsReady, setFontsReady] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
+  const [trip, setTrip] = useState(FIRST_TRIP);
   const [screen, setScreen] = useState<Screen | null>(null);
   // ข้อความที่ยังไม่ส่งเก็บไว้ตรงนี้ สลับแท็บแล้วจะได้ไม่หาย
   const [feedback, setFeedback] = useState('');
@@ -136,6 +140,7 @@ export default function App() {
   useEffect(() => {
     // Safari อาจโหลดหน้าใหม่เองหลังสลับแอป ข้อความที่พิมพ์ค้างจึงเก็บลงเครื่องด้วย
     loadFeedbackDraft().then(setFeedback, () => {});
+    loadTrip().then(setTrip, (error) => log('เปิดเส้นทางรถไฟที่เลือกไว้ไม่ได้', error));
   }, []);
 
   useEffect(() => {
@@ -158,7 +163,8 @@ export default function App() {
       return;
     }
     const seconds = (ms: number) => Math.round(ms / 1000);
-    log('จบการวิ่ง', `${Math.round(run.distance)} ม. · วิ่ง ${seconds(run.activeMs)} วิ · สัญญาณหาย ${seconds(run.lostMs)} วิ`);
+    // ระยะบนลู่เป็นตัวเลขที่ผู้ใช้พิมพ์เอง จึงจดแค่จำนวนก้าว
+    log('จบการวิ่ง', `${run.indoor ? `ลู่วิ่ง ${run.steps ?? 0} ก้าว` : `${Math.round(run.distance)} ม.`} · วิ่ง ${seconds(run.activeMs)} วิ · สัญญาณหาย ${seconds(run.lostMs)} วิ`);
     // ถ้าลบร่างไม่ได้ เปิดแอปครั้งหน้าจะเจอรอบเดิม กดจบซ้ำก็ทับ id เดิม ไม่เกิดรายการซ้ำ
     await clearDraft().catch(() => {});
     setRuns((all) => [run, ...all.filter((r) => r.id !== run.id)]);
@@ -198,6 +204,18 @@ export default function App() {
     return saved.length;
   }
 
+  async function travel(next: Trip) {
+    try {
+      await saveTrip(next);
+    } catch (error) {
+      log('เปลี่ยนเส้นทางรถไฟไม่สำเร็จ', error);
+      tell(`${mood.cry} เปลี่ยนเส้นทางไม่สำเร็จ ยังอยู่เส้นเดิมนะ ลองอีกครั้ง`);
+      return;
+    }
+    log('เริ่มเส้นทางรถไฟใหม่');
+    setTrip(next);
+  }
+
   if (!ready) return <View style={{ flex: 1, backgroundColor: color.fur }} />;
 
   return (
@@ -213,7 +231,7 @@ export default function App() {
           onDelete={remove}
         />
       )}
-      {screen.name === 'journey' && <JourneyScreen runs={runs} unlocks={UNLOCKS} />}
+      {screen.name === 'journey' && <JourneyScreen runs={runs} trip={trip} onTrip={travel} unlocks={UNLOCKS} />}
       {screen.name === 'feedback' && <FeedbackScreen text={feedback} onText={writeFeedback} runs={runs} onRestore={restore} />}
       {screen.name === 'pets' && <PetScreen onBack={() => setScreen({ name: 'home' })} />}
       {screen.name === 'report' && (
@@ -226,7 +244,7 @@ export default function App() {
         <RunScreen draft={screen.draft} onFinish={finish} onExit={exitRun} />
       )}
       {screen.name === 'card' && (
-        <CardScreen run={screen.run} runs={runs} onBack={() => setScreen({ name: 'home' })} />
+        <CardScreen run={screen.run} runs={runs} trip={trip} onBack={() => setScreen({ name: 'home' })} />
       )}
     </SafeAreaProvider>
   );
