@@ -10,6 +10,7 @@ import { Alert, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import app from './app.json';
 import { CardScreen } from './src/CardScreen';
+import { removeCard } from './src/cardStore';
 import { FeedbackScreen } from './src/FeedbackScreen';
 import { HomeScreen } from './src/HomeScreen';
 import { JourneyScreen } from './src/JourneyScreen';
@@ -17,10 +18,13 @@ import { log } from './src/log';
 import { keepFile } from './src/offlineFiles';
 import { mood, pet } from './src/pets';
 import { PetScreen } from './src/PetScreen';
+import { ReportScreen } from './src/ReportScreen';
 import { RunScreen } from './src/RunScreen';
 import {
   clearDraft,
   deleteRun,
+  freeRoom,
+  holdRoom,
   loadDraft,
   loadFeedbackDraft,
   loadRuns,
@@ -36,6 +40,7 @@ import type { Run } from './src/track';
 type Screen =
   | { name: Tab }
   | { name: 'pets' }
+  | { name: 'report' }
   | { name: 'run'; draft: Draft | null }
   | { name: 'card'; run: Run };
 
@@ -169,10 +174,28 @@ export default function App() {
     try {
       await deleteRun(run.id);
       setRuns((all) => all.filter((r) => r.id !== run.id));
+      removeCard(run.id).catch((error) => log('ล้างที่แต่งไว้ไม่ได้', error));
     } catch (error) {
       log('ลบรอบไม่สำเร็จ', error);
       tell(`${mood.cry} ลบไม่สำเร็จ ลองอีกครั้งนะ`);
     }
+  }
+
+  /** เก็บรอบจากไฟล์สำรอง คืนจำนวนรอบที่ลงเครื่องได้จริง เครื่องเต็มกลางทางก็ยังได้รอบก่อนหน้า */
+  async function restore(fresh: Run[]) {
+    const saved: Run[] = [];
+    try {
+      await holdRoom();
+      for (const run of fresh) {
+        await saveRun(run);
+        saved.push(run);
+      }
+    } catch (error) {
+      log('กู้รอบได้ไม่ครบ', error);
+    }
+    await freeRoom().catch(() => {});
+    setRuns((all) => [...saved, ...all].sort((a, b) => b.startedAt - a.startedAt));
+    return saved.length;
   }
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: color.fur }} />;
@@ -185,13 +208,17 @@ export default function App() {
           runs={runs}
           onStart={() => setScreen({ name: 'run', draft: null })}
           onPets={() => setScreen({ name: 'pets' })}
+          onReport={() => setScreen({ name: 'report' })}
           onOpen={(run) => setScreen({ name: 'card', run })}
           onDelete={remove}
         />
       )}
       {screen.name === 'journey' && <JourneyScreen runs={runs} unlocks={UNLOCKS} />}
-      {screen.name === 'feedback' && <FeedbackScreen text={feedback} onText={writeFeedback} />}
+      {screen.name === 'feedback' && <FeedbackScreen text={feedback} onText={writeFeedback} runs={runs} onRestore={restore} />}
       {screen.name === 'pets' && <PetScreen onBack={() => setScreen({ name: 'home' })} />}
+      {screen.name === 'report' && (
+        <ReportScreen runs={runs} onBack={() => setScreen({ name: 'home' })} onOpen={(run) => setScreen({ name: 'card', run })} />
+      )}
       {(screen.name === 'home' || screen.name === 'journey' || screen.name === 'feedback') && (
         <TabBar tab={screen.name} onChange={(name) => setScreen({ name })} />
       )}
