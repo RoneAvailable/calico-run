@@ -25,7 +25,7 @@ export function HomeScreen({
       data={runs}
       keyExtractor={(run) => run.id}
       style={styles.page}
-      contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+      contentContainerStyle={{ paddingBottom: 24 }}
       renderItem={({ item }) => <RunRow run={item} onOpen={onOpen} onDelete={onDelete} />}
       ListHeaderComponent={
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
@@ -48,21 +48,23 @@ export function HomeScreen({
             accessible={false}
           />
           <Text style={styles.name} accessibilityRole="header">
-            รถด่วน
+            รถด่วน รัน
           </Text>
+          <Text style={styles.tagline}>มาวิ่งกับรถด่วน กันเถอะ 🏃🐈💨</Text>
           {empty && (
-            <Text style={styles.invite}>ออกไปวิ่งกัน{'\n'}ครบทุกกิโล รถด่วนจะเปรอะเพิ่มหนึ่งรอย</Text>
+            <Text style={styles.invite}>ครบทุกกิโล รถด่วนจะเปรอะเพิ่มหนึ่งรอย 🐾</Text>
           )}
           <Pressable
             onPress={onStart}
             accessibilityRole="button"
+            accessibilityLabel="เริ่มวิ่ง"
             style={({ pressed }) => [styles.start, pressed && styles.pressed]}
           >
-            <Text style={styles.startText}>เริ่มวิ่ง</Text>
+            <Text style={styles.startText}>เริ่มวิ่ง 🐾</Text>
           </Pressable>
           {!empty && (
             <Text style={styles.heading} accessibilityRole="header">
-              รอบที่วิ่งมาแล้ว
+              รอยเท้าที่ผ่านมา 🐾
             </Text>
           )}
         </View>
@@ -88,8 +90,8 @@ function RunRow({
   const route = routeShape(run.points, 68, 68, 10);
 
   function askDelete() {
-    const title = `ลบรอบวันที่ ${date} ไหม`;
-    const detail = 'ลบแล้วเอากลับมาไม่ได้นะ';
+    const title = `ลบรอบวันที่ ${date} ไหมเมี้ยว 🙀`;
+    const detail = 'ลบแล้วเอากลับมาไม่ได้ และระยะสะสมของรถด่วนจะลดลงด้วยนะ';
     if (Platform.OS === 'web') {
       if (window.confirm(`${title}\n${detail}`)) onDelete(run);
       return;
@@ -151,7 +153,9 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', paddingHorizontal: 20 },
   patch: { position: 'absolute' },
   name: { fontFamily: font.textBold, fontSize: 36, lineHeight: 56, color: color.soot },
+  tagline: { fontFamily: font.text, fontSize: 16, lineHeight: 26, color: color.ash, textAlign: 'center' },
   invite: {
+    marginTop: 12,
     fontFamily: font.text,
     fontSize: 18,
     lineHeight: 28,

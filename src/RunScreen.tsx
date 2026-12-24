@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { log } from './log';
 import { Patch } from './Patches';
 import { saveDraft, type Draft } from './store';
 import { color, font } from './theme';
@@ -69,6 +70,19 @@ export function RunScreen({
   const granted = permission?.status === Location.PermissionStatus.GRANTED;
   const denied = blocked || permission?.status === Location.PermissionStatus.DENIED;
   const running = session !== null && session.resumedAt !== null;
+
+  useEffect(() => {
+    if (denied) log('ไม่ได้รับอนุญาตตำแหน่ง');
+  }, [denied]);
+
+  // null คือไม่ได้กำลังวิ่ง จดเฉพาะตอนสถานะเปลี่ยน
+  const silent = session && running ? now - session.track.seenAt > LOST_AFTER_MS : null;
+  const wasSilent = useRef(false);
+  useEffect(() => {
+    if (silent === true && !wasSilent.current) log('สัญญาณ GPS หาย');
+    if (silent === false && wasSilent.current) log('สัญญาณ GPS กลับมา');
+    wasSilent.current = silent === true;
+  }, [silent]);
 
   useEffect(() => {
     // ผู้ใช้อาจเพิ่งกลับมาจากการเปิดสิทธิ์ในการตั้งค่า
@@ -155,6 +169,7 @@ export function RunScreen({
 
   function go() {
     const t = Date.now();
+    log(session ? 'วิ่งต่อ' : 'เริ่มวิ่ง');
     setNow(t);
     setNotice(null);
     // ถ้าพักนาน iOS อาจหยุดส่งตำแหน่งไปเอง จึงเปิดใหม่ทุกครั้งที่ออกวิ่ง
@@ -168,6 +183,7 @@ export function RunScreen({
 
   function pause() {
     const t = Date.now();
+    log('พัก');
     setSession((s) => s && { ...s, activeMs: elapsed(s, t), resumedAt: null, track: pauseTrack(s.track, t) });
   }
 
@@ -182,6 +198,11 @@ export function RunScreen({
     onFinish({ id: String(startedAt), startedAt, distance, activeMs, lostMs, points });
   }
 
+  function discard() {
+    if (session) log('ทิ้งรอบ', `${Math.round(session.track.distance)} ม.`);
+    onExit();
+  }
+
   const distance = session?.track.distance ?? 0;
   const lostMs = session?.track.lostMs ?? 0;
   const activeMs = session ? elapsed(session, now) : 0;
@@ -189,28 +210,28 @@ export function RunScreen({
   // วัดแล้ว 99.99 กว้าง 2.25 เท่าของขนาดตัวอักษร
   const heroSize = Math.min((width - 32) / 2.25, height * 0.26);
 
-  let status = 'กำลังหาสัญญาณ GPS';
+  let status = 'รถด่วนกำลังดมหาสัญญาณ GPS 🐽';
   if (denied && Platform.OS === 'web')
-    status = 'แอปยังดูตำแหน่งไม่ได้ เปิดที่ ตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari แล้วกดโหลดใหม่';
-  else if (denied) status = 'แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ';
-  else if (notice === 'empty') status = 'ยังไม่มีระยะให้บันทึก จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้';
-  else if (running) status = now - session.track.seenAt > LOST_AFTER_MS ? 'ไม่มีสัญญาณ GPS ตอนนี้ยังไม่นับระยะ' : '';
+    status = '🙀 แอปยังดูตำแหน่งไม่ได้ เปิดที่ ตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari แล้วกดโหลดใหม่';
+  else if (denied) status = '🙀 แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะเมี้ยว';
+  else if (notice === 'empty') status = 'ยังไม่ได้ออกก้าวเลย 😹 จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้';
+  else if (running) status = silent ? '🙀 สัญญาณ GPS หาย ตอนนี้ยังไม่นับระยะ' : '';
   // เว็บไม่บอกว่าปิดตำแหน่งแบบแม่นยำไว้ แต่ค่าที่ได้จะคลาดเป็นกิโล
   else if (permission?.ios?.accuracy === 'reduced' || (gps?.accuracy ?? 0) > 1000)
-    status = 'แอปเห็นแค่ตำแหน่งคร่าว ๆ จะไม่นับระยะ ช่วยเปิดตำแหน่งแบบแม่นยำในการตั้งค่านะ';
-  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร`;
+    status = 'แอปเห็นแค่ตำแหน่งคร่าว ๆ จะไม่นับระยะ ช่วยเปิดตำแหน่งที่ตั้งจริงในการตั้งค่านะเมี้ยว';
+  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร ออกตัวได้เลยเมี้ยว 😺`;
   else if (gps?.accuracy && gps.accuracy > 0)
-    status = `กำลังหาสัญญาณ GPS ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
+    status = `รถด่วนกำลังดมหาสัญญาณ GPS 🐽 ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
   const unfinished =
     draft && session?.track === draft.track
-      ? `รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} ตอนนี้หยุดนับอยู่`
+      ? `😴 รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} หยุดนับอยู่`
       : '';
   const lost = `สัญญาณหายไปรวม ${formatTime(lostMs)} ระยะอาจน้อยกว่าจริง`;
 
   return (
     <View style={[styles.page, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }]}>
       <ScrollView contentContainerStyle={styles.numbers} alwaysBounceVertical={false}>
-        <Text style={styles.keepOn}>เปิดหน้าจอค้างไว้นะ ถ้าล็อกจอจะไม่นับระยะ</Text>
+        <Text style={styles.keepOn}>👀 เปิดหน้าจอค้างไว้นะเมี้ยว ล็อกจอแล้วจะไม่นับระยะ</Text>
         <Smudges km={km} band={0} />
         <View accessible>
           <Text
@@ -236,37 +257,38 @@ export function RunScreen({
       <Text style={styles.status}>{[unfinished, status, lostMs > 0 && lost].filter(Boolean).join('\n')}</Text>
       {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
       <View style={styles.side}>
-        {!session && <Button label="กลับหน้าแรก" kind="soft" onPress={onExit} />}
+        {!session && <Button label="กลับหน้าแรก" emoji="🏠" kind="soft" onPress={onExit} />}
         {session && !running && notice !== 'discard' && (
           <>
             <Button
               label="ทิ้งรอบนี้"
+              emoji="🗑️"
               kind="soft"
-              onPress={() => (distance > 0 ? setNotice('discard') : onExit())}
+              onPress={() => (distance > 0 ? setNotice('discard') : discard())}
             />
-            <Button label="จบการวิ่ง" kind="dark" onPress={finish} />
+            <Button label="จบการวิ่ง" emoji="🏁" kind="dark" onPress={finish} />
           </>
         )}
         {notice === 'discard' && (
           <>
             <Text style={styles.question}>
-              ทิ้ง {formatKm(distance)} กม. เลยไหม{'\n'}เอากลับไม่ได้นะ
+              🙀 ทิ้ง {formatKm(distance)} กม. เลยไหม{'\n'}เอากลับไม่ได้นะเมี้ยว
             </Text>
-            <Button label="ทิ้งเลย" kind="dark" onPress={onExit} />
+            <Button label="ทิ้งเลย" emoji="🗑️" kind="dark" onPress={discard} />
           </>
         )}
       </View>
       <View style={styles.bottom}>
         {running ? (
-          <Button label="พัก" onPress={pause} />
+          <Button label="พัก" emoji="😽" onPress={pause} />
         ) : notice === 'discard' ? (
-          <Button label="เก็บไว้" onPress={() => setNotice(null)} />
+          <Button label="เก็บไว้" emoji="😻" onPress={() => setNotice(null)} />
         ) : denied && Platform.OS === 'web' ? (
-          <Button label="โหลดใหม่" onPress={() => window.location.reload()} />
+          <Button label="โหลดใหม่" emoji="🔄" onPress={() => window.location.reload()} />
         ) : denied ? (
-          <Button label="เปิดการตั้งค่า" onPress={() => Linking.openSettings()} />
+          <Button label="เปิดการตั้งค่า" emoji="⚙️" onPress={() => Linking.openSettings()} />
         ) : (
-          <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} onPress={go} disabled={!granted} />
+          <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!granted} />
         )}
       </View>
     </View>
@@ -286,11 +308,13 @@ function Stat({ value, label }: { value: string; label: string }) {
 
 function Button({
   label,
+  emoji,
   onPress,
   kind = 'main',
   disabled = false,
 }: {
   label: string;
+  emoji: string;
   onPress(): void;
   kind?: 'main' | 'dark' | 'soft';
   disabled?: boolean;
@@ -300,10 +324,11 @@ function Button({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
+      accessibilityLabel={label}
       style={({ pressed }) => [styles.button, styles[kind], (pressed || disabled) && styles.dim]}
     >
       <Text style={[styles.buttonText, kind === 'main' && styles.mainText, kind === 'dark' && styles.darkText]}>
-        {label}
+        {label} {emoji}
       </Text>
     </Pressable>
   );

@@ -1,0 +1,374 @@
+import type { Motion } from './motion';
+
+// เว็บเท่านั้น ห้าม import จากโค้ดที่รันบนเครื่องจริง
+// ถ่ายการ์ดแยกทีละชิ้นด้วย html2canvas แล้วเล่นทับกันบน stage ระหว่างที่ MediaRecorder อัดอยู่
+
+type Edges = { left: number; top: number; right: number; bottom: number };
+type Live = (ctx: CanvasRenderingContext2D, p: number) => void;
+type Piece = {
+  kind: Motion;
+  from: number;
+  takes: number;
+  x: number;
+  y: number;
+  art?: HTMLCanvasElement;
+  live?: Live; // วาดแทน art จนกว่าจะเล่นจบ
+  children: Piece[];
+};
+
+const WIDTH = 1080;
+const LENGTH = 6000; // ms
+const LANDED = 3400; // ms ทุกชิ้นต้องเข้าที่ก่อนเวลานี้
+const FRAME = 1000 / 30;
+const SLACK = 12; // px บนจอ เผื่อเงาและหางตัวอักษรที่ล้นกล่อง
+const ARRIVE = 0.85; // เส้นทางลากถึงปลายที่สัดส่วนนี้ ที่เหลือเป็นเวลาของหมุดปลายทาง
+const TYPES = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm'];
+
+// ms ชิ้นชนิดเดียวกันทยอยเริ่มตามลำดับใน DOM
+const PLAN: Record<Motion, { from: number; takes: number }> = {
+  still: { from: 0, takes: 0 },
+  photo: { from: 0, takes: LANDED },
+  rise: { from: 200, takes: 900 },
+  drop: { from: 400, takes: 1000 },
+  count: { from: 900, takes: 1700 },
+  route: { from: 900, takes: 2300 },
+  pop: { from: 1000, takes: 450 },
+  fade: { from: 1300, takes: 600 },
+};
+
+const ENTERS: Motion[] = ['rise', 'drop', 'pop', 'fade']; // ยังไม่เห็นจนกว่าจะถึงคิว
+
+const clamp = (p: number) => Math.min(1, Math.max(0, p));
+const easeOut = (p: number) => 1 - (1 - p) ** 3;
+const smooth = (p: number) => p * p * (3 - 2 * p);
+const overshoot = (p: number) => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;
+/** ตกถึงพื้นที่ 0.6 แล้วเด้งขึ้นหนึ่งครั้ง */
+const bounce = (p: number) => (p < 0.6 ? (p / 0.6) ** 2 : 1 - 0.3 * ((p - 0.6) / 0.4) * (1 - (p - 0.6) / 0.4));
+
+function videoType() {
+  if (typeof MediaRecorder === 'undefined' || !('captureStream' in HTMLCanvasElement.prototype)) return undefined;
+  return TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+}
+
+export function canRecord(): boolean {
+  return videoType() !== undefined;
+}
+
+/** กรอบบนจอที่ชิ้นนี้วาดจริง รวมลูกที่ล้นกล่อง (เช่นขอบหยักเหนือแผงดำ) ไม่รวมลูกที่ติดป้ายเอง */
+function extent(el: Element): Edges {
+  const box = el.getBoundingClientRect();
+  if (el instanceof SVGElement || getComputedStyle(el).overflow !== 'visible') return box;
+  const own = { left: box.left - SLACK, top: box.top - SLACK, right: box.right + SLACK, bottom: box.bottom + SLACK };
+  return [...el.children]
+    .filter((child) => !child.hasAttribute('data-motion') && child.getClientRects().length)
+    .map(extent)
+    .reduce(
+      (a, b) => ({
+        left: Math.min(a.left, b.left),
+        top: Math.min(a.top, b.top),
+        right: Math.max(a.right, b.right),
+        bottom: Math.max(a.bottom, b.bottom),
+      }),
+      own,
+    );
+}
+
+const within = (a: Edges, b: Edges): Edges => ({
+  left: Math.max(a.left, b.left),
+  top: Math.max(a.top, b.top),
+  right: Math.min(a.right, b.right),
+  bottom: Math.min(a.bottom, b.bottom),
+});
+
+/** ถ่ายชิ้นเดียว ปัดกรอบให้ลงพิกเซลของ stage พอดี ภาพนิ่งตอนจบจึงคมเท่ารูปที่บันทึก */
+async function capture(el: Element, card: HTMLElement, home: DOMRect, scale: number) {
+  const { default: html2canvas } = await import('html2canvas-pro');
+  const half = home.width / 2;
+  let area = within(extent(el), { left: home.left - half, top: home.top - half, right: home.right + half, bottom: home.bottom + half });
+  for (let up = el; up !== card; up = up.parentElement!) {
+    if (up !== el && getComputedStyle(up).overflow !== 'visible') area = within(area, up.getBoundingClientRect());
+  }
+  const x = Math.floor((area.left - home.left) * scale);
+  const y = Math.floor((area.top - home.top) * scale);
+  const width = Math.ceil((area.right - home.left) * scale) - x;
+  const height = Math.ceil((area.bottom - home.top) * scale) - y;
+  if (width < 1 || height < 1) return { x, y };
+
+  const box = el.getBoundingClientRect();
+  const offsetX = x / scale - (box.left - home.left);
+  const offsetY = y / scale - (box.top - home.top);
+  if (!(el instanceof HTMLElement)) {
+    // html2canvas รับ svg เป็นตัวตั้งไม่ได้
+    const copy = el.cloneNode(true) as SVGElement;
+    copy.removeAttribute('style');
+    copy.setAttribute('width', String(box.width));
+    copy.setAttribute('height', String(box.height));
+    const image = new Image();
+    image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
+    await image.decode();
+    const art = document.createElement('canvas');
+    art.width = width;
+    art.height = height;
+    art.getContext('2d')!.drawImage(image, -offsetX * scale, -offsetY * scale, box.width * scale, box.height * scale);
+    return { x, y, art };
+  }
+  const art = await html2canvas(el, {
+    scale,
+    x: offsetX,
+    y: offsetY,
+    // html2canvas ปัดเศษลง เผื่อไว้กันหายไปหนึ่งพิกเซล
+    width: (width + 0.01) / scale,
+    height: (height + 0.01) / scale,
+    backgroundColor: null,
+    logging: false,
+    // มันโคลนทั้งหน้าใหม่ทุกชิ้น ตัดของที่ไม่เกี่ยวออกให้เร็วขึ้น: นอกการ์ด (การ์ดมีขนาดตายตัว) กับชิ้นอื่นที่ลอยอยู่
+    ignoreElements: (other) =>
+      card.contains(other)
+        ? other.hasAttribute('data-motion') && !other.contains(el) && getComputedStyle(other).position === 'absolute'
+        : !other.contains(card) && !other.closest('head'),
+    // ชิ้นที่ไม่ลอยต้องซ่อนแทนการตัดทิ้ง ไม่งั้นชิ้นข้าง ๆ เลื่อนมาแทนที่
+    onclone: (_, copy) => {
+      for (const tagged of copy.querySelectorAll<HTMLElement>('[data-motion]')) tagged.style.visibility = 'hidden';
+    },
+  });
+  return { x, y, art };
+}
+
+function zoomPhoto(el: Element, home: DOMRect, scale: number, x: number, y: number, art: HTMLCanvasElement): Live {
+  const box = el.getBoundingClientRect();
+  const left = (box.left - home.left) * scale;
+  const top = (box.top - home.top) * scale;
+  const width = box.width * scale;
+  const height = box.height * scale;
+  return (ctx, p) => {
+    ctx.beginPath();
+    ctx.rect(left, top, width, height);
+    ctx.clip();
+    growFrom(ctx, left + width / 2, top + height / 2, 1.08 - 0.08 * smooth(p));
+    ctx.drawImage(art, x, y);
+  };
+}
+
+function growFrom(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  ctx.translate(-x, -y);
+}
+
+/** นับจาก 0.00 ถึงค่าจริง คืน undefined ถ้าในชิ้นนี้ไม่มีตัวเลข */
+function countUp(el: Element, home: DOMRect, scale: number): Live | undefined {
+  const texts: { text: string; x: number; y: number; font: string; tint: string }[] = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const { left, top } = range.getBoundingClientRect();
+    const s = getComputedStyle(node.parentElement!);
+    texts.push({
+      text: node.data,
+      x: left - home.left,
+      y: top - home.top,
+      font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
+      tint: s.color,
+    });
+  }
+  const main = texts.find(({ text }) => /\d/.test(text));
+  if (!main) return undefined;
+  const digits = main.text.match(/\d+(\.\d+)?/)![0];
+  const decimals = digits.split('.')[1]?.length ?? 0;
+  return (ctx, p) => {
+    ctx.scale(scale, scale);
+    for (const item of texts) {
+      ctx.font = item.font;
+      ctx.fillStyle = item.tint;
+      const now = (Number(digits) * easeOut(p)).toFixed(decimals);
+      ctx.fillText(
+        item === main ? item.text.replace(digits, now) : item.text,
+        item.x,
+        item.y + ctx.measureText('0').fontBoundingBoxAscent,
+      );
+    }
+  };
+}
+
+/** ลากเส้นทางจากต้นถึงปลาย คืน undefined ถ้าชิ้นนี้ไม่มีเส้น (รอบที่ไม่มี GPS) */
+function drawRoute(el: Element, home: DOMRect, scale: number): Live | undefined {
+  const svg = el.matches('svg') ? el : el.querySelector('svg');
+  const paths = svg?.querySelectorAll('path');
+  if (!svg || !paths?.length) return undefined;
+  const box = svg.getBoundingClientRect();
+
+  const penFor = (shape: SVGGraphicsElement) => {
+    const { a, b, c, d, e, f } = shape.getCTM()!; // รวม viewBox กับ preserveAspectRatio ให้แล้ว
+    const s = getComputedStyle(shape);
+    return (ctx: CanvasRenderingContext2D) => {
+      ctx.scale(scale, scale);
+      ctx.translate(box.left - home.left, box.top - home.top);
+      ctx.transform(a, b, c, d, e, f);
+      ctx.fillStyle = s.fill;
+      ctx.strokeStyle = s.stroke;
+      ctx.lineWidth = parseFloat(s.strokeWidth);
+      ctx.lineCap = s.strokeLinecap as CanvasLineCap;
+      ctx.lineJoin = s.strokeLinejoin as CanvasLineJoin;
+    };
+  };
+
+  const lines = [...paths].map((path) => {
+    // กดพักหนึ่งครั้งได้ M ใหม่หนึ่งตัว ต้องลากทีละช่วง เพราะเส้นประเริ่มนับใหม่ทุกช่วง
+    const parts = path.getAttribute('d')!.split(/(?=M)/).map((d) => {
+      const part = path.cloneNode() as SVGPathElement;
+      part.setAttribute('d', d);
+      return { line: new Path2D(d), length: part.getTotalLength() };
+    });
+    return { pen: penFor(path), parts, total: parts.reduce((sum, { length }) => sum + length, 0) };
+  });
+  const marks = [...svg.querySelectorAll('circle')].map((circle) => ({
+    pen: penFor(circle),
+    x: circle.cx.baseVal.value,
+    y: circle.cy.baseVal.value,
+    r: circle.r.baseVal.value,
+  }));
+
+  return (ctx, p) => {
+    for (const { pen, parts, total } of lines) {
+      ctx.save();
+      pen(ctx);
+      let left = total * smooth(clamp(p / ARRIVE));
+      for (const { line, length } of parts) {
+        if (left <= 0) break;
+        ctx.setLineDash([left, total]);
+        ctx.stroke(line);
+        left -= length;
+      }
+      ctx.restore();
+    }
+    marks.forEach(({ pen, x, y, r }, i) => {
+      const last = i === marks.length - 1;
+      ctx.save();
+      pen(ctx);
+      growFrom(ctx, x, y, overshoot(clamp(last ? (p - ARRIVE) / (1 - ARRIVE) : p / 0.15)));
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+  };
+}
+
+async function buildPiece(el: Element, kind: Motion, order: number, total: number, card: HTMLElement): Promise<Piece> {
+  const home = card.getBoundingClientRect();
+  const scale = WIDTH / home.width;
+  const shot = await capture(el, card, home, scale);
+  let live: Live | undefined;
+  if (kind === 'photo' && shot.art) live = zoomPhoto(el, home, scale, shot.x, shot.y, shot.art);
+  if (kind === 'count') live = countUp(el, home, scale);
+  if (kind === 'route') live = drawRoute(el, home, scale);
+  if (!live && (kind === 'count' || kind === 'route')) kind = 'fade';
+  const { from, takes } = PLAN[kind];
+  const gap = Math.min(120, (LANDED - from - takes) / Math.max(1, total - 1));
+  return { ...shot, kind, live, from: from + order * gap, takes, children: [] };
+}
+
+function paint(ctx: CanvasRenderingContext2D, piece: Piece, t: number) {
+  const { kind, from, takes, x, y, art, live } = piece;
+  if (t < from && ENTERS.includes(kind)) return;
+  const p = t >= from + takes ? 1 : Math.max(0, (t - from) / takes);
+  const bottom = y + (art?.height ?? 0);
+  ctx.save();
+  // ลูกที่ซ้อนอยู่ข้างในขยับตามแม่ เมื่อเล่นจบไม่แปลงอะไรเลย ภาพสุดท้ายจึงเหมือนรูปนิ่ง
+  if (p < 1) {
+    if (kind === 'rise') ctx.translate(0, (ctx.canvas.height - y) * (1 - easeOut(p)));
+    if (kind === 'drop') ctx.translate(0, -bottom * (1 - bounce(p)));
+    if (kind === 'pop') growFrom(ctx, x + (art?.width ?? 0) / 2, (y + bottom) / 2, overshoot(p));
+    if (kind === 'fade') {
+      ctx.globalAlpha *= p;
+      ctx.translate(0, 40 * (1 - easeOut(p)));
+    }
+  }
+  if (p < 1 && live) {
+    ctx.save();
+    live(ctx, p);
+    ctx.restore();
+  } else if (art) {
+    ctx.drawImage(art, x, y);
+  }
+  for (const child of piece.children) paint(ctx, child, t);
+  ctx.restore();
+}
+
+/** เล่นการ์ดบน stage หกวินาทีแล้วอัดเป็นไฟล์วิดีโอ หน้าเว็บต้องเปิดอยู่จนจบ */
+export async function recordCard(card: HTMLElement, stage: HTMLCanvasElement, height: number): Promise<File> {
+  const type = videoType();
+  if (!type) throw new Error('เบราว์เซอร์นี้ทำวิดีโอไม่ได้');
+  // Chrome ใช้ 2-3 วินาทีเปิดตัวเข้ารหัสครั้งแรก และทิ้งภาพทุกเฟรมระหว่างนั้น ถามไว้ก่อนให้เปิดเสร็จระหว่างถ่ายชิ้นส่วน
+  const warm = window.VideoEncoder?.isConfigSupported({ codec: 'avc1.42E028', width: WIDTH, height }).catch(() => {});
+  await document.fonts.ready;
+
+  const tagged = [...card.querySelectorAll<HTMLElement>('[data-motion]')].filter((el) => el.getClientRects().length);
+  const kinds = tagged.map((el) => el.dataset.motion as Motion);
+  const pieces = new Map<Element, Piece>();
+  let recorder: MediaRecorder | undefined;
+  let onHide = () => {};
+  try {
+    const root = await buildPiece(card, 'still', 0, 1, card);
+    pieces.set(card, root);
+    for (const [i, el] of tagged.entries()) {
+      const same = kinds.filter((kind) => kind === kinds[i]).length;
+      const order = kinds.slice(0, i).filter((kind) => kind === kinds[i]).length;
+      const piece = await buildPiece(el, kinds[i], order, same, card);
+      pieces.set(el, piece);
+      const parent = pieces.get(el.parentElement!.closest('[data-motion]')!) ?? root;
+      // รอให้แม่เข้าที่ก่อน ไม่งั้นหมุดตกลงมาตอนที่แม่ยังจางหรือยังเลื่อนอยู่
+      piece.from = Math.min(LANDED - piece.takes, Math.max(piece.from, parent.from + parent.takes));
+      parent.children.push(piece);
+    }
+
+    stage.width = WIDTH;
+    stage.height = height;
+    const ctx = stage.getContext('2d')!;
+    paint(ctx, root, 0);
+    await warm;
+    // ไม่ใส่อัตราเฟรม: วาดหนึ่งครั้งได้หนึ่งเฟรม ถ้าใส่ 30 จังหวะของมันกับของเราเหลื่อมกันแล้วเฟรมหาย
+    const made = (recorder = new MediaRecorder(stage.captureStream(), { mimeType: type, videoBitsPerSecond: 8_000_000 }));
+    const chunks: Blob[] = [];
+    made.ondataavailable = ({ data }) => chunks.push(data);
+    const stopped = new Promise<void>((done) => (made.onstop = () => done()));
+    const failed = new Promise<never>((_, reject) => {
+      made.onerror = () => reject(new Error('อัดวิดีโอไม่สำเร็จ'));
+      onHide = () => {
+        // Safari หยุดส่งภาพจาก canvas เมื่อหน้าถูกซ่อน วิดีโอจะขาดกลาง
+        if (document.hidden) reject(new Error('หน้าเว็บถูกพับหรือสลับไปแอปอื่นระหว่างทำวิดีโอ'));
+      };
+      document.addEventListener('visibilitychange', onHide);
+      onHide();
+    });
+
+    made.start();
+    const began = performance.now();
+    let drawn = 0;
+    for (let t = 0; t < LENGTH; t = performance.now() - began) {
+      // จอ 60 และ 120 Hz เรียกถี่กว่าที่อัด วาดเท่าที่ใช้ เผื่อ 3 ms ให้จังหวะที่มาก่อนเวลา
+      if (t - drawn >= FRAME - 3) {
+        paint(ctx, root, t);
+        drawn = t;
+      }
+      await Promise.race([new Promise(requestAnimationFrame), failed]);
+    }
+    if (made.state === 'inactive') throw new Error('อัดวิดีโอไม่สำเร็จ'); // ถูกตัดกลางทาง ไฟล์จะสั้นกว่าที่ควร
+    made.stop();
+    await Promise.race([stopped, failed]);
+
+    const container = type.split(';')[0];
+    const file = new File(chunks, container === 'video/mp4' ? 'rotduan.mp4' : 'rotduan.webm', { type: container });
+    if (!file.size) throw new Error('ได้ไฟล์วิดีโอว่างเปล่า');
+    return file;
+  } finally {
+    document.removeEventListener('visibilitychange', onHide);
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    recorder?.stream.getTracks().forEach((track) => track.stop());
+    // Safari บน iPhone จำกัดหน่วยความจำของ canvas รวมทั้งหน้า
+    for (const { art } of pieces.values()) if (art) art.width = 0;
+  }
+}

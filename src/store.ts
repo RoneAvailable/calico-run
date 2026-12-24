@@ -5,6 +5,9 @@ export type Draft = { startedAt: number; activeMs: number; track: Track };
 
 const RUN = 'calico:run:';
 const DRAFT = 'calico:draft';
+const FEEDBACK = 'calico:feedback';
+
+export type Feedback = { t: number; text: string };
 
 const numbers = (...values: unknown[]) => values.every(Number.isFinite);
 const isPoints = (v: any): v is Point[] =>
@@ -16,6 +19,8 @@ const isRun = (v: any): v is Run =>
 const isDraft = (v: any): v is Draft =>
   numbers(v?.startedAt, v?.activeMs, v?.track?.distance, v?.track?.since, v?.track?.seenAt, v?.track?.lostMs) &&
   isPoints(v.track.points);
+
+const isFeedback = (v: any): v is Feedback => numbers(v?.t) && typeof v.text === 'string';
 
 function parse<T>(text: string | null, ok: (v: unknown) => v is T) {
   try {
@@ -45,3 +50,9 @@ export const loadDraft = async () => parse(await AsyncStorage.getItem(DRAFT), is
 export const saveDraft = (d: Draft) => AsyncStorage.setItem(DRAFT, JSON.stringify(d));
 
 export const clearDraft = () => AsyncStorage.removeItem(DRAFT);
+
+export const loadFeedback = async () =>
+  (parse(await AsyncStorage.getItem(FEEDBACK), Array.isArray) ?? []).filter(isFeedback).slice(0, 50);
+
+export const saveFeedback = (list: Feedback[]) =>
+  AsyncStorage.setItem(FEEDBACK, JSON.stringify(list.slice(0, 50)));
