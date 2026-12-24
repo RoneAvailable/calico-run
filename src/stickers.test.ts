@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { centerOf, covers, follow, nextTurn, reshape, resized, type Fingers, type Spot } from './stickers.ts';
+
+const card = { width: 1080, height: 1920 };
+const box = { width: 400, height: 100 };
+const one = (x: number, y: number): Fingers => ({ count: 1, x, y, gap: 0, angle: 0 });
+/** สองนิ้วจากพิกัดจริง */
+const two = (ax: number, ay: number, bx: number, by: number): Fingers => ({
+  count: 2,
+  x: (ax + bx) / 2,
+  y: (ay + by) / 2,
+  gap: Math.hypot(ax - bx, ay - by),
+  angle: (Math.atan2(by - ay, bx - ax) * 180) / Math.PI,
+});
+const near = (a: { x: number; y: number }, b: { x: number; y: number }, what = '') =>
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 0.01, `${what} ${JSON.stringify([a, b])}`);
+const middle: Spot = { x: 0.5, y: 0.5, size: 1, turn: 0 };
+
+test('นิ้วเดียวลากตามนิ้ว สุดขอบแล้วกลับมาตรงนิ้ว ไม่หลุดการ์ด', () => {
+  const from = { ...middle, x: 0.2 };
+  const start = centerOf(from, box, card);
+  near(centerOf(follow(from, one(0, 0), one(30, -90), box, card), box, card), { x: start.x + 30, y: start.y - 90 });
+  assert.deepEqual(follow(from, one(0, 0), one(-5000, 9000), box, card), { ...from, x: 0, y: 1 });
+  near(follow(from, one(7, 7), one(7, 7), box, card), from);
+});
+
+test('สองนิ้ว: จุดที่นิ้วจับไว้ยังอยู่ใต้นิ้วทั้งตอนขยายและหมุน', () => {
+  const start = two(500, 960, 700, 960); // นิ้วแรกอยู่บนสติกเกอร์ นิ้วที่สองอยู่นอกสติกเกอร์
+  const grown = follow(middle, start, two(500, 960, 900, 960), box, card);
+  assert.equal(grown.size, 2);
+  near(centerOf(grown, box, card), { x: 580, y: 960 }, 'ห่างจากนิ้วแรกเป็นสองเท่าของเดิม');
+  const turned = follow(middle, start, two(500, 960, 500, 1160), box, card);
+  assert.equal(Math.round(turned.turn), 90);
+  near(centerOf(turned, box, card), { x: 500, y: 1000 }, 'หมุนรอบนิ้วแรก');
+});
+
+test('ขนาดอยู่ระหว่าง 0.4 ถึง 3 และหมุนเกือบตรงแล้วตรงเลย', () => {
+  const start = two(440, 960, 640, 960);
+  assert.equal(follow(middle, start, two(0, 960, 1080, 960), box, card).size, 3);
+  assert.equal(follow(middle, start, two(539, 960, 541, 960), box, card).size, 0.4);
+  assert.equal(follow(middle, start, two(440, 955, 640, 965), box, card).turn, 0);
+  assert.ok(follow(middle, start, two(440, 940, 640, 980), box, card).turn > 6);
+  assert.equal(follow({ ...middle, turn: 170 }, start, two(440, 900, 640, 1020), box, card).turn < 0, true, 'เกิน 180 วนเป็นลบ');
+  assert.equal(resized(2.9, 1.2), 3);
+  assert.equal(resized(0.41, 1 / 1.2), 0.4);
+});
+
+test('ปุ่มหมุนครบรอบกลับมาตรง และปุ่มขนาดไม่ทำให้จุดกลางขยับ', () => {
+  let turn = 7.3;
+  for (let i = 0; i < 24 && turn; i++) turn = nextTurn(turn);
+  assert.equal(turn, 0);
+  const at = { ...middle, x: 0.3, y: 0.4 };
+  for (const size of [0.4, 2]) near(centerOf(reshape(at, { size }, box, card), box, card), centerOf(at, box, card), String(size));
+  near(centerOf(reshape(at, { turn: 90 }, box, card), box, card), centerOf(at, box, card));
+});
+
+test('หมุนตั้งหรือย่อแล้วยังชิดขอบได้ และไม่ล้นออกไป', () => {
+  const upright = follow({ ...middle, turn: 90 }, one(0, 0), one(-5000, 0), box, card);
+  near(centerOf(upright, box, card), { x: 50, y: 960 }, 'ตั้งแล้วกว้างแค่ความสูงเดิม');
+  const small = follow({ ...middle, size: 0.5 }, one(0, 0), one(5000, 5000), box, card);
+  near(centerOf(small, box, card), { x: 1080 - 100, y: 1920 - 25 });
+});
+
+test('นิ้วสั่นตอนแตะไม่ขยับชิ้นเลย พ้นระยะแล้วตามจนทันนิ้วโดยไม่กระโดด', () => {
+  const from = { ...middle, x: 0.123456 };
+  const start = centerOf(from, box, card);
+  const moved = (dx: number) => centerOf(follow(from, one(0, 0), one(dx, 0), box, card, 10), box, card).x - start.x;
+  assert.equal(follow(from, one(0, 0), one(6, -8), box, card, 10), from, 'ต้องเป็นค่าเดิมเป๊ะ ไม่งั้นขึ้นว่าแก้แบบแล้ว');
+  let last = 0;
+  for (let dx = 1; dx <= 100; dx++) {
+    const now = moved(dx);
+    assert.ok(now >= last && now - last < 1.5, `${dx} ขยับ ${now - last}`);
+    last = now;
+  }
+  assert.ok(Math.abs(moved(60) - 60) < 0.01 && Math.abs(moved(-70) + 70) < 0.01);
+  assert.ok(follow(middle, two(400, 960, 600, 960), two(398, 960, 602, 960), box, card, 10).size > 1, 'สองนิ้วไม่ต้องรอ');
+});
+
+test('รู้ว่าจุดอยู่บนชิ้นไหม ทั้งตอนย่อ ขยาย และเอียง', () => {
+  const on = (spot: Spot, dx: number, dy: number, spare = 0) => covers(spot, { x: 540 + dx, y: 960 + dy }, box, card, spare);
+  assert.deepEqual([on(middle, 199, 49), on(middle, 201, 0), on(middle, 0, 51), on(middle, 210, 60, 12)], [true, false, false, true]);
+  assert.deepEqual([on({ ...middle, size: 0.5 }, 101, 0), on({ ...middle, size: 2 }, 390, 90)], [false, true]);
+  const upright = { ...middle, turn: 90 };
+  assert.deepEqual([on(upright, 0, 190), on(upright, 190, 0)], [true, false]);
+  const slanted = { ...middle, turn: 45 };
+  assert.deepEqual([on(slanted, 120, 120), on(slanted, 120, -120)], [true, false], 'หมุนตามเข็ม ปลายขวาอยู่ล่าง');
+});

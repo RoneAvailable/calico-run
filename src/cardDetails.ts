@@ -4,6 +4,10 @@ const HOUR = 3_600_000;
 export type Show = Record<'day' | 'month' | 'year' | 'clock' | 'temp', boolean>;
 export const SHOW: Show = { day: true, month: true, year: true, clock: false, temp: false };
 
+/** ค่าไหนเสียใช้ของ or แทนเฉพาะค่านั้น */
+export const readShow = (old: any, or: Show) =>
+  Object.fromEntries(Object.entries(or).map(([name, on]) => [name, typeof old?.[name] === 'boolean' ? old[name] : on])) as Show;
+
 const two = (n: number) => String(n).padStart(2, '0');
 
 /** ข้อความบนการ์ด อันที่ปิดไว้หรือยังไม่มีค่าเป็น '' */

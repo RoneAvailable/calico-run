@@ -10,7 +10,7 @@ import { Picture } from './Picture';
 import { Pin } from './Pin';
 import { PostcardCard } from './PostcardCard';
 import { SignCard } from './SignCard';
-import { StickerLayer, type Hands } from './StickerLayer';
+import { StickerLayer, type Hands, type Pasted } from './StickerLayer';
 import { color, font } from './theme';
 import { TicketCard } from './TicketCard';
 import { formatKm, formatPace, formatTime, pace, routeShape, type Point, type Run } from './track';
@@ -28,6 +28,7 @@ type CardProps = {
   photo: ReactNode;
   width: number;
   height: number;
+  layout?: Pasted;
   hands?: Hands;
 };
 
@@ -297,7 +298,7 @@ function Label({ u, back, children }: { u: number; back: string; children: React
   );
 }
 
-function StickerCard({ run, title, place, date, clock, temp, photo, width, height, hands }: CardProps) {
+function StickerCard({ run, title, place, date, clock, temp, photo, width, height, layout, hands }: CardProps) {
   const u = width / 1080;
   const s = describe(run);
   return (
@@ -306,8 +307,9 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
       <StickerLayer
         width={width}
         height={height}
+        layout={layout}
         hands={hands}
-        pieces={{
+        facts={{
           route: hasRoute(run) && (
             <View {...motion('pop')} style={{ width: 400 * u, height: 400 * u }}>
               <Route points={run.points} u={u} bold={1.8} />
@@ -330,14 +332,6 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
                 />
               </Svg>
               <Num hero count value={s.km} unit="กม." size={230 * u} tint={color.fur} />
-            </View>
-          ),
-          cat: (
-            <View {...motion('pop')} style={{ width: 422 * u, height: 412 * u }}>
-              <Svg width={422 * u} height={412 * u} viewBox="90 66 844 824">
-                <Path d={pet.edge} fill={color.fur} stroke={color.fur} strokeWidth={50} strokeLinejoin="round" />
-              </Svg>
-              <Picture source={face} style={{ position: 'absolute', left: -45 * u, top: -33 * u, width: 512 * u, height: 512 * u }} />
             </View>
           ),
           title: title !== '' && (
@@ -385,7 +379,7 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
 export type Template = { name: string; Card: ComponentType<CardProps>; stickers?: true; unlockAt?: number };
 
 export const TEMPLATES: Template[] = [
-  { name: 'สติกเกอร์', Card: StickerCard, stickers: true },
+  { name: 'จัดเอง', Card: StickerCard, stickers: true },
   { name: 'สามสี', Card: Calico },
   { name: 'โพลารอยด์', Card: Polaroid },
   { name: 'เส้นทาง', Card: RouteCard },

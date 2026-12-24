@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import app from '../app.json';
-import { packRuns, unpackRuns } from './backup';
+import { packRuns, unpackExtras, unpackRuns, unpackTrip, type Extras } from './backup';
 import { localInput } from './cardDetails';
+import { changeLibrary, loadCutouts, loadLibrary, saveCutout } from './cardStore';
 import { download } from './download';
 import { COLUMN } from './layout';
+import { isFirstTrip, type Trip } from './journey';
+import { cutoutsOf, EMPTY, merge, MOST_MINE, type Library } from './library';
 import { clearLog, log, readLog, type Entry } from './log';
-import { loadFeedback, saveFeedback, type Feedback } from './store';
-import { mood, pet, sound } from './pets';
+import { freeRoom, holdRoom, loadFeedback, saveFeedback, type Feedback } from './store';
+import { mood, pet, READY, sound } from './pets';
+import { TEMPLATES } from './templates';
 import { color, font } from './theme';
 import type { Run } from './track';
 
@@ -38,11 +42,13 @@ async function copy(text: string) {
 
 type Restore = (fresh: Run[]) => Promise<number>;
 
-export function FeedbackScreen({ text, onText, runs, onRestore, onGuide }: {
+export function FeedbackScreen({ text, onText, runs, trip, onRestore, onTrip, onGuide }: {
   text: string;
   onText(text: string): void;
   runs: Run[];
+  trip: Trip;
   onRestore: Restore;
+  onTrip(trip: Trip): Promise<void>;
   onGuide(): void;
 }) {
   const insets = useSafeAreaInsets();
@@ -118,7 +124,8 @@ export function FeedbackScreen({ text, onText, runs, onRestore, onGuide }: {
           setNote('');
         }}
         multiline
-        maxLength={1000}
+        rows={Math.min(14, text.split('\n').length + 1)} // ข้อความเรื่องดาวยาวหลายบรรทัด ต้องอ่านได้ก่อนส่ง
+        maxLength={10_000} // เท่าที่ LINE รับได้ ดาวกับโน้ตของทุกแบบรวมกันอาจยาว
         accessibilityLabel="ข้อความความคิดเห็น"
         placeholder={`เช่น กดตรงไหนแล้วงง หรืออยากให้${pet.name}ทำอะไรได้อีก`}
         placeholderTextColor={color.ash}
@@ -154,7 +161,7 @@ export function FeedbackScreen({ text, onText, runs, onRestore, onGuide }: {
         </Text>
       )}
 
-      {Platform.OS === 'web' && <Backup runs={runs} onRestore={onRestore} />}
+      {Platform.OS === 'web' && <Backup runs={runs} trip={trip} onRestore={onRestore} onTrip={onTrip} />}
 
       <Pressable
         onPress={() => {
@@ -233,20 +240,69 @@ export function FeedbackScreen({ text, onText, runs, onRestore, onGuide }: {
   );
 }
 
+const PET_IDS = READY.map((p) => p.id);
+const NAMES = TEMPLATES.map((t) => t.name);
+
+/** เก็บแบบของฉัน ดาว และโน้ตจากไฟล์สำรอง คืนประโยคต่อท้าย ไม่มีอะไรใหม่คืน '' */
+async function restoreExtras(file: Extras, have: Extras) {
+  const next = merge(have.library, file.library, NAMES);
+  const cutouts = cutoutsOf(next, file.cutouts).filter(({ id }) => !have.cutouts.some((c) => c.id === id));
+  const added = next.mine.length - have.library.mine.length;
+  const left = file.library.mine.filter(({ id }) => !next.mine.some((m) => m.id === id)).length;
+  const facts = ({ ratings, uses }: Library) => JSON.stringify([ratings, uses].map((all) => Object.entries(all).sort()));
+  const more = cutouts.length > 0 || facts(next) !== facts(have.library);
+  if (added || more) {
+    try {
+      await holdRoom(); // ต้องเหลือที่ให้รอบวิ่งถัดไปเสมอ
+      await changeLibrary((old) => merge(old, file.library, NAMES), PET_IDS);
+      for (const cutout of cutouts) await saveCutout(cutout);
+      log('กู้แบบของฉัน', `${added} แบบ`);
+    } catch (error) {
+      log('กู้แบบของฉันได้ไม่ครบ', error);
+      return ` · ${mood.cry} แบบของฉันกับดาวกู้ได้ไม่ครบ ที่ว่างอาจเต็ม`;
+    } finally {
+      await freeRoom().catch(() => {});
+    }
+  }
+  return [
+    added ? ` · แบบของฉันกลับมา ${added} แบบ` : more ? ' · ดาว โน้ต และรูปสติกเกอร์กลับมาแล้ว' : '',
+    left ? ` · อีก ${left} แบบยังไม่เข้า เพราะแบบของฉันครบ ${MOST_MINE} แบบแล้ว` : '',
+  ].join('');
+}
+
 /** รอบวิ่งมีอยู่ในเครื่องนี้ที่เดียว ไฟล์สำรองคือทางเดียวที่จะได้คืนถ้าแอปถูกลบ */
-function Backup({ runs, onRestore }: { runs: Run[]; onRestore: Restore }) {
+function Backup({ runs, trip, onRestore, onTrip }: { runs: Run[]; trip: Trip; onRestore: Restore; onTrip(trip: Trip): Promise<void> }) {
   const [note, setNote] = useState('');
   const picker = useRef<HTMLInputElement>(null);
+  // อ่านไว้ก่อนแตะ Safari ยอมให้แชร์เฉพาะตอนที่เพิ่งแตะ · null คือยังอ่านไม่เสร็จ
+  const [extras, setExtras] = useState<Extras | null>(null);
+  const [lost, setLost] = useState(false); // อ่านแบบหรือรูปสติกเกอร์ไม่ได้ ต้องบอกว่าไฟล์ไม่ครบ
+  const mine = extras?.library.mine.length ?? 0;
+
+  async function read() {
+    const fail = (error: unknown) => {
+      log('อ่านแบบของฉันไม่ได้', error);
+      setLost(true);
+      return undefined;
+    };
+    setLost(false);
+    const [library = EMPTY, { cutouts, trouble }] = await Promise.all([loadLibrary(PET_IDS).catch(fail), loadCutouts()]);
+    if (trouble) fail(trouble);
+    setExtras({ library, cutouts });
+  }
+  useEffect(() => {
+    read();
+  }, []);
 
   async function backup() {
     setNote('');
     const now = Date.now();
-    const file = new File([packRuns(runs, now)], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
+    const file = new File([packRuns(runs, now, extras!, trip)], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
     try {
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
       else download(file);
       log('สำรองรอบวิ่ง', `${runs.length} รอบ`);
-      setNote(`สำรองแล้ว ${runs.length} รอบ ${mood.love} เก็บไฟล์ไว้ในที่ที่หาเจอนะ`);
+      setNote(`สำรองแล้ว ${runs.length} รอบ${mine ? ` กับแบบของฉัน ${mine} แบบ` : ''} ${mood.love} เก็บไฟล์ไว้ในที่ที่หาเจอนะ${lost ? ` · ${mood.shock} แต่แบบของฉันหรือรูปสติกเกอร์อ่านไม่ได้ ในไฟล์จึงไม่ครบ` : ''}`);
     } catch (error) {
       if ((error as Error)?.name === 'AbortError') return;
       log('สำรองรอบวิ่งไม่ได้', error);
@@ -255,13 +311,19 @@ function Backup({ runs, onRestore }: { runs: Run[]; onRestore: Restore }) {
   }
 
   async function restore(file: File) {
-    const fresh = unpackRuns(await file.text().catch(() => ''), runs);
+    const text = await file.text().catch(() => '');
+    const fresh = unpackRuns(text, runs);
     if (!fresh) return setNote(`${mood.shock} ไฟล์นี้ไม่ใช่ไฟล์สำรองรอบวิ่ง เลือกไฟล์ที่ชื่อขึ้นต้นด้วย calico-run-backup นะ`);
-    if (!fresh.length) return setNote(`ไฟล์นี้ไม่มีรอบใหม่ให้กู้ รอบในเครื่องอยู่ครบเหมือนเดิม ${mood.face}`);
-    const count = await onRestore(fresh);
-    log('กู้รอบวิ่ง', `${count} จาก ${fresh.length} รอบ`);
-    if (count === fresh.length) setNote(`กู้กลับมาแล้ว ${count} รอบ${sound} ${mood.love}`);
-    else setNote(`${mood.cry} ที่เก็บในเครื่องเต็ม กู้ได้ ${count} จาก ${fresh.length} รอบ ไฟล์สำรองยังใช้ได้ เก็บไว้ก่อนนะ`);
+    const count = fresh.length && (await onRestore(fresh));
+    if (fresh.length) log('กู้รอบวิ่ง', `${count} จาก ${fresh.length} รอบ`);
+    const more = await restoreExtras(unpackExtras(text, PET_IDS), extras!);
+    if (more) read();
+    // เลือกเส้นไว้ในเครื่องนี้แล้วไม่ไปเปลี่ยนให้
+    const saved = unpackTrip(text);
+    if (saved && isFirstTrip(trip)) await onTrip(saved);
+    if (!fresh.length) setNote(`ไฟล์นี้ไม่มีรอบใหม่ให้กู้ รอบในเครื่องอยู่ครบเหมือนเดิม ${mood.face}${more}`);
+    else if (count === fresh.length) setNote(`กู้กลับมาแล้ว ${count} รอบ${sound} ${mood.love}${more}`);
+    else setNote(`${mood.cry} ที่เก็บในเครื่องเต็ม กู้ได้ ${count} จาก ${fresh.length} รอบ ไฟล์สำรองยังใช้ได้ เก็บไว้ก่อนนะ${more}`);
   }
 
   return (
@@ -270,10 +332,10 @@ function Backup({ runs, onRestore }: { runs: Run[]; onRestore: Restore }) {
         กันรอบวิ่งหาย 🛟
       </Text>
       <Text style={styles.small}>ลบไอคอนแอปจากหน้าจอโฮมแล้วรอบวิ่งจะหายหมด สำรองเป็นไฟล์ไว้ ถึงหายก็กู้กลับมาได้{sound}</Text>
-      <Text style={styles.small}>ในไฟล์มีเส้นทางที่วิ่ง ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
+      <Text style={styles.small}>ในไฟล์มีเส้นทางที่วิ่ง เส้นทางรถไฟที่เลือก แบบของฉันพร้อมรูปสติกเกอร์ ดาว และโน้ต ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปถ่ายและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
       <View style={[styles.actions, styles.backupActions]}>
-        <Small label="สำรองรอบวิ่ง" emoji="📦" onPress={backup} disabled={!runs.length} />
-        <Small label="กู้รอบวิ่ง" emoji="🛟" onPress={() => picker.current?.click()} />
+        <Small label="สำรองรอบวิ่ง" emoji="📦" onPress={backup} disabled={!extras || !(runs.length || mine)} />
+        <Small label="กู้รอบวิ่ง" emoji="🛟" onPress={() => picker.current?.click()} disabled={!extras} />
       </View>
       <input
         ref={picker}

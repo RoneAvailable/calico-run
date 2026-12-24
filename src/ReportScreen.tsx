@@ -5,7 +5,7 @@ import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { COLUMN, useLayout } from './layout';
 import { mood, pet, sound } from './pets';
 import { axisTop, report, type Bar, type Report, type Span } from './report';
-import { clamp } from './StickerLayer';
+import { clamp } from './stickers';
 import { color, font } from './theme';
 import { formatKm, formatPace, formatTime, pace, type Run } from './track';
 

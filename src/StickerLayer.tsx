@@ -1,104 +1,133 @@
-import { useRef, type ComponentProps, type ReactNode } from 'react';
-import { Platform, View } from 'react-native';
-import { mood, pet } from './pets';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { Cutout } from './cardStore';
+import { motion } from './motion';
+import { pet } from './pets';
+import { petSticker } from './petStickers';
+import { Picture } from './Picture';
+import { lean, type Box, type Face, type Fact, type Spot, type Sticker } from './stickers';
 
-// x, y คือสัดส่วนของที่ว่างในการ์ด: 0 ชิดซ้ายหรือบน 1 ชิดขวาหรือล่าง
-// ค่าในช่วงนี้จึงอยู่ในการ์ดเสมอ แม้เปลี่ยนขนาดการ์ดหรือชื่อยาวขึ้น
-type Spot = { label: string; on: boolean; x: number; y: number };
-type Name = 'route' | 'cat' | 'distance' | 'title' | 'place' | 'time' | 'pace' | 'date' | 'clock' | 'temp';
-export type Stickers = Record<Name, Spot>;
+const fact = (kind: Fact, x: number, y: number): Sticker => ({ id: kind, kind, on: true, x, y, size: 1, turn: 0 });
 
-// เรียงจากล่างขึ้นบน อันเล็กอยู่บนสุดจะได้หยิบได้เสมอ แมวอยู่หลังระยะทางจะได้ไม่บังตัวเลข
-export const STICKERS: Stickers = {
-  route: { label: 'เส้นทาง 🗺️', on: true, x: 0.96, y: 0.3 },
-  cat: { label: `${pet.name} ${mood.face}`, on: true, x: 0.99, y: 0.64 },
-  distance: { label: 'ระยะทาง 🏁', on: true, x: 0.08, y: 0.8 },
-  title: { label: 'ชื่อ ✏️', on: true, x: 0.08, y: 0.12 },
-  place: { label: 'สถานที่ 📍', on: true, x: 0.08, y: 0.215 },
-  time: { label: 'เวลา ⏱️', on: true, x: 0.08, y: 0.92 },
-  pace: { label: 'เพซ 💨', on: true, x: 0.5, y: 0.92 },
-  date: { label: 'วันที่ 📅', on: true, x: 0.94, y: 0.91 },
-  clock: { label: 'เวลาเริ่ม 🕕', on: true, x: 0.08, y: 0.32 },
-  temp: { label: 'อุณหภูมิ 🌡️', on: true, x: 0.08, y: 0.405 },
-};
+// เรียงจากล่างขึ้นบน อันเล็กอยู่บนสุดจะได้หยิบได้เสมอ น้องอยู่หลังระยะทางจะได้ไม่บังตัวเลข
+export const STICKERS: Sticker[] = [
+  fact('route', 0.96, 0.3),
+  { id: 'pet', kind: 'pet', pet: pet.id, face: 'normal', x: 0.99, y: 0.64, size: 1, turn: 0 },
+  fact('distance', 0.08, 0.8),
+  fact('title', 0.08, 0.12),
+  fact('place', 0.08, 0.215),
+  fact('time', 0.08, 0.92),
+  fact('pace', 0.5, 0.92),
+  fact('date', 0.94, 0.91),
+  fact('clock', 0.08, 0.32),
+  fact('temp', 0.08, 0.405),
+];
 
+export type Pasted = { stickers: Sticker[]; cutouts: Cutout[] };
 export type Hands = {
-  spots: Stickers;
   shrink: number; // การ์ดถูกย่อลงบนจอเท่าไร
-  onMove(name: Name, x: number, y: number): void;
-  onHold(held: boolean): void;
+  onGrab(id: string): void;
+  onDrop(): void;
+  onSize(id: string, box: Box): void;
 };
 
 // บอก Safari ก่อนนิ้วแตะ ไม่งั้นมันเลื่อนหรือซูมทั้งหน้า และเปิดเมนูรูปเมื่อกดค้าง
 export const NO_BROWSER_GESTURES =
   Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none', WebkitTouchCallout: 'none' } as object) : undefined;
 
-export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+/**
+ * ที่วางของสติกเกอร์ สูตรเดียวกับ centerOf ใน stickers.ts แต่ใช้เปอร์เซ็นต์ของตัวมันเอง จึงถูกตั้งแต่เฟรมแรกโดยไม่ต้องวัดก่อน
+ * เลื่อนด้วย transform ไม่ใช่ left ไม่งั้นข้อความชิดขวาถูกบีบ
+ */
+export function pose(spot: Spot, card: Box): ViewStyle {
+  const { along, across } = lean(spot);
+  const [x, y] = [0.5 - spot.x, 0.5 - spot.y];
+  const own = (n: number) => `${n * 100}%`;
+  return {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    transform: [
+      { translateX: spot.x * card.width },
+      { translateY: spot.y * card.height },
+      { translateX: own(along * x - 0.5) },
+      { translateY: own(along * y - 0.5) },
+      // ตอนเอียง ความสูงกินที่แนวนอนและความกว้างกินที่แนวตั้งด้วย หมุนแกนชั่วคราวเพื่อเลื่อนข้ามแกน
+      ...(across ? [{ rotate: '90deg' }, { translateX: own(across * y) }, { translateY: own(-across * x) }, { rotate: '-90deg' }] : []),
+      { rotate: `${spot.turn}deg` },
+      { scale: spot.size },
+    ],
+  };
+}
 
-function Sticker({ name, width, height, hands, children }: {
-  name: Name;
-  width: number;
-  height: number;
-  hands?: Hands;
-  children: ReactNode;
-}) {
-  const { x, y } = (hands?.spots ?? STICKERS)[name];
-  const size = useRef({ width: 0, height: 0 });
-  const grab = useRef({ finger: 0, pageX: 0, pageY: 0, x, y });
-  const reach = hands ? -13 / hands.shrink : 0;
+function Piece({ sticker, card, hands, children }: { sticker: Sticker; card: Box; hands?: Hands; children: ReactNode }) {
+  const { id, size } = sticker;
+  const grab = () => hands?.onGrab(id);
+  // ที่จับกว้างกว่าสติกเกอร์ เพราะบนจอบางอันสูงไม่ถึง 44 ยิ่งย่อเล็กยิ่งต้องเผื่อ
+  const reach = hands ? -(13 + 14 * Math.max(0, 1 - size)) / hands.shrink / size : 0;
   return (
     <View
-      onLayout={(e) => {
-        size.current = e.nativeEvent.layout;
+      {...({ dataSet: { sticker: id } } as object)}
+      onLayout={hands && (({ nativeEvent: { layout } }) => hands.onSize(id, { width: layout.width, height: layout.height }))}
+      style={[pose(sticker, card), hands && NO_BROWSER_GESTURES]}
+      // แค่บอกว่านิ้วลงที่อันไหน การลากเป็นของกรอบการ์ดใน CardScreen นิ้วที่สองจึงลงตรงไหนก็ได้
+      // นิ้วแรกอยู่บนรูปแล้ว onStartShouldSetResponder ของนิ้วที่สองไม่ถูกเรียก ส่วนเมาส์ไม่มี onTouchStart จึงต้องมีทั้งคู่
+      onTouchStart={grab}
+      onTouchEnd={hands?.onDrop}
+      onTouchCancel={hands?.onDrop}
+      onStartShouldSetResponder={() => {
+        grab();
+        return false;
       }}
-      style={[
-        {
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          // เลื่อนด้วย transform ไม่ใช่ left ไม่งั้นข้อความชิดขวาถูกบีบ
-          transform: [{ translateX: x * width }, { translateX: `${-x * 100}%` }, { translateY: y * height }, { translateY: `${-y * 100}%` }],
-        },
-        hands && NO_BROWSER_GESTURES,
-      ]}
-      {...(hands && {
-        onStartShouldSetResponder: () => true,
-        onResponderTerminationRequest: () => false,
-        onResponderGrant: ({ nativeEvent: { identifier, pageX, pageY } }) => {
-          grab.current = { finger: identifier, pageX, pageY, x, y };
-          hands.onHold(true);
-        },
-        onResponderMove: ({ nativeEvent: { touches } }) => {
-          const from = grab.current;
-          const finger = touches.find((t) => t.identifier === from.finger);
-          if (!finger) return;
-          const slide = (moved: number, free: number) => moved / hands.shrink / Math.max(1, free);
-          hands.onMove(
-            name,
-            clamp(from.x + slide(finger.pageX - from.pageX, width - size.current.width), 0, 1),
-            clamp(from.y + slide(finger.pageY - from.pageY, height - size.current.height), 0, 1),
-          );
-        },
-        onResponderRelease: () => hands.onHold(false),
-        onResponderTerminate: () => hands.onHold(false),
-      } satisfies ComponentProps<typeof View>)}
     >
-      {/* ที่จับกว้างกว่าสติกเกอร์ เพราะบนจอบางอันสูงไม่ถึง 44 */}
       <View style={{ position: 'absolute', left: reach, right: reach, top: reach, bottom: reach }} />
       {children}
     </View>
   );
 }
 
-/** วางสติกเกอร์ที่เปิดไว้และมีเนื้อหา ลากได้เมื่อส่ง hands มา */
-export function StickerLayer({ pieces, ...rest }: {
-  pieces: Record<Name, ReactNode>;
-  width: number;
-  height: number;
-  hands?: Hands;
-}) {
-  const spots = rest.hands?.spots ?? STICKERS;
-  return (Object.keys(STICKERS) as Name[]).map(
-    (name) => spots[name].on && pieces[name] && <Sticker key={name} name={name} {...rest}>{pieces[name]}</Sticker>,
-  );
+/** หน้าน้องพร้อมขอบขาว โหลดเมื่อขึ้นจอเท่านั้น ยังไม่มาก็ยังไม่วาด */
+export function PetFace({ id, face, style }: { id: string; face: Face; style: StyleProp<ViewStyle> }) {
+  const [uri, setUri] = useState('');
+  useEffect(() => {
+    let live = true;
+    petSticker(id, face).then((data) => live && setUri(data), () => {}); // keepFile จดลง log แล้ว
+    return () => {
+      live = false;
+    };
+  }, [id, face]);
+  return uri !== '' && <Picture source={{ uri }} style={style} />;
+}
+
+/** วางสติกเกอร์ที่เปิดไว้และมีเนื้อหา ไม่ส่ง layout ได้แบบตั้งต้น จับได้เมื่อส่ง hands มา */
+export function StickerLayer({ facts, layout, hands, ...card }: Box & { facts: Record<Fact, ReactNode>; layout?: Pasted; hands?: Hands }) {
+  const u = card.width / 1080;
+
+  function draw(sticker: Sticker) {
+    if (sticker.kind === 'pet') {
+      return (
+        // กรอบเท่าหัวน้อง ส่วนหัวใจ หยดน้ำ และ Zz ล้นออกไปได้
+        <View {...motion('pop')} style={{ width: 422 * u, height: 412 * u }}>
+          <PetFace id={sticker.pet} face={sticker.face} style={{ position: 'absolute', left: -45 * u, top: -33 * u, width: 512 * u, height: 512 * u }} />
+        </View>
+      );
+    }
+    if (sticker.kind === 'cutout') {
+      const cutout = layout?.cutouts.find((c) => c.id === sticker.cutout);
+      const scale = cutout && (420 * u) / Math.max(cutout.width, cutout.height);
+      return (
+        scale && (
+          <View {...motion('pop')}>
+            <Picture source={cutout} style={{ width: cutout.width * scale, height: cutout.height * scale }} />
+          </View>
+        )
+      );
+    }
+    return sticker.on && facts[sticker.kind];
+  }
+
+  return (layout?.stickers ?? STICKERS).map((sticker) => {
+    const content = draw(sticker);
+    return content && <Piece key={sticker.id} sticker={sticker} card={card} hands={hands}>{content}</Piece>;
+  });
 }

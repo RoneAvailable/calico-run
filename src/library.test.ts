@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SHOW } from './cardDetails.ts';
+import * as lib from './library.ts';
+import type { Library, Mine } from './library.ts';
+import { FACTS, type Sticker } from './stickers.ts';
+
+const stickers = FACTS.map((kind): Sticker => ({ id: kind, x: 0.2, y: 0.3, size: 1, turn: 0, kind, on: kind !== 'pace' }));
+const mine = (id: string, name: string): Mine => ({ id: `mine:${id}`, name, stickers, show: SHOW });
+const NAMES = ['จัดเอง', 'สามสี', 'โพลารอยด์', 'เส้นทาง', 'เรียบ', 'ตั๋วรถไฟ', 'ป้ายสถานี', 'หนังสือพิมพ์', 'โปสการ์ด'];
+const library: Library = {
+  ...lib.EMPTY,
+  mine: [mine('a', 'วิ่งเช้า กับน้อง'), mine('b', 'Night Run')],
+  ratings: { สามสี: { stars: 3, note: '' }, 'mine:b': { stars: 5, note: 'ชอบ' }, เรียบ: { stars: 3, note: ' ' } },
+  uses: { สามสี: { count: 9, at: 10 }, 'mine:a': { count: 1, at: 30 }, ตั๋วรถไฟ: { count: 9, at: 20 } },
+};
+const items = [...NAMES.map((name) => ({ key: name, name })), ...library.mine.map(({ id, name }) => ({ key: id, name }))];
+const names = (list: { name: string }[]) => list.map(({ name }) => name).join();
+const read = (value: unknown) => lib.readLibrary(value, ['snow']);
+
+test('หมวด: ล่าสุดเรียงตามเวลา ใช้บ่อยเรียงตามจำนวนครั้ง เท่ากันเอาอันที่เพิ่งใช้', () => {
+  const group = (name: string, from = library) => names(lib.inGroup(items, name, from));
+  assert.equal(group('ล่าสุด'), 'วิ่งเช้า กับน้อง,ตั๋วรถไฟ,สามสี');
+  assert.equal(group('ใช้บ่อย'), 'ตั๋วรถไฟ,สามสี,วิ่งเช้า กับน้อง');
+  assert.equal(group('ของฉัน'), 'วิ่งเช้า กับน้อง,Night Run');
+  assert.equal(group('สติกเกอร์'), 'จัดเอง,วิ่งเช้า กับน้อง,Night Run');
+  assert.equal(group('รถไฟ'), 'ตั๋วรถไฟ,ป้ายสถานี,หนังสือพิมพ์,โปสการ์ด');
+  assert.equal(group('เรียบ'), 'สามสี,โพลารอยด์,เส้นทาง,เรียบ');
+  assert.equal(group('ทั้งหมด'), names(items));
+  assert.equal(group('ล่าสุด', lib.EMPTY) + group('ใช้บ่อย', lib.EMPTY), '');
+});
+
+test('ค้นได้ทั้งไทยและอังกฤษ ไม่สนตัวใหญ่ตัวเล็กกับช่องว่าง', () => {
+  const find = (text: string) => names(lib.search(items, text));
+  assert.equal(find('  '), names(items));
+  assert.equal(find('TICKET'), 'ตั๋วรถไฟ');
+  assert.equal(find('ตั๋ว รถ ไฟ'), 'ตั๋วรถไฟ');
+  assert.equal(find('วิ่งเช้ากับ'), 'วิ่งเช้า กับน้อง');
+  assert.equal(find('nightrun'), 'Night Run');
+  assert.equal(find('night  RUN'), 'Night Run');
+  assert.equal(find('train'), find('รถไฟ'));
+  assert.equal(find('รถไฟ'), 'ตั๋วรถไฟ,ป้ายสถานี,หนังสือพิมพ์,โปสการ์ด');
+  assert.equal(find('ไม่มีแบบนี้'), '');
+  assert.equal(names(lib.search([{ key: 'mine:c', name: 'น้ำตก' }], 'น\u0e49\u0e4d\u0e32ตก')), 'น้ำตก', 'สระอำพิมพ์สองแบบ');
+});
+
+test('เรียงตามดาวหรือที่ใช้ล่าสุด ที่ไม่มีอยู่ท้ายและคงลำดับเดิม', () => {
+  assert.equal(names(lib.ordered(items, 'stars', library).slice(0, 4)), 'Night Run,สามสี,เรียบ,จัดเอง');
+  assert.equal(names(lib.ordered(items, 'recent', library).slice(0, 4)), 'วิ่งเช้า กับน้อง,ตั๋วรถไฟ,สามสี,จัดเอง');
+  assert.equal(lib.ordered(items, null, library), items);
+});
+
+test('ชื่อแบบของฉัน 1 ถึง 24 ตัว ห้ามซ้ำแม้ต่างช่องว่างหรือตัวใหญ่ตัวเล็ก', () => {
+  const others = items.map(({ name }) => name);
+  for (const bad of ['', '   ', 'night RUN', 'สาม สี', 'ก'.repeat(25)]) assert.ok(lib.nameProblem(bad, others), bad);
+  for (const good of ['ก', 'ก'.repeat(24), '  วิ่งเย็น  ']) assert.equal(lib.nameProblem(good, others), null, good);
+  assert.equal(lib.tidyName('  วิ่ง   เย็น '), 'วิ่ง เย็น');
+});
+
+test('เก็บ แก้ ลบ: ลบแล้วดาวกับจำนวนครั้งไปด้วย ของแบบอื่นอยู่ครบ', () => {
+  const run = (...changes: lib.Change[]) => changes.reduce((old, change) => change(old), library);
+  assert.equal(names(run(lib.addMine(mine('c', 'ใหม่'))).mine), 'ใหม่,วิ่งเช้า กับน้อง,Night Run');
+  assert.equal(names(run(lib.editMine('mine:a', { name: 'เปลี่ยน' })).mine), 'เปลี่ยน,Night Run');
+  const gone = run(lib.dropMine('mine:b'), lib.dropMine('mine:a'));
+  assert.deepEqual([gone.mine, Object.keys(gone.ratings), Object.keys(gone.uses)], [[], ['สามสี', 'เรียบ'], ['สามสี', 'ตั๋วรถไฟ']]);
+  assert.deepEqual(run(lib.rate('เส้นทาง', { stars: 4 }), lib.rate('เส้นทาง', { note: 'ดี' }), lib.rate('เส้นทาง', { stars: 2 })).ratings.เส้นทาง, { stars: 2, note: 'ดี' });
+  assert.equal('สามสี' in run(lib.unrate('สามสี')).ratings, false);
+  assert.deepEqual(run(lib.countUse('สามสี', 50), lib.countUse('เรียบ', 60)).uses, { ...library.uses, สามสี: { count: 10, at: 50 }, เรียบ: { count: 1, at: 60 } });
+});
+
+test('ขยับแล้วรู้ว่าต่างจากแบบ ลำดับฟิลด์ไม่เกี่ยว ลำดับชั้นเกี่ยว', () => {
+  const [first, ...rest] = stickers;
+  const same = { stickers: [Object.fromEntries(Object.entries(first).reverse()) as Sticker, ...rest], show: SHOW };
+  assert.ok(lib.sameLayout({ stickers, show: SHOW }, same));
+  assert.ok(!lib.sameLayout({ stickers, show: SHOW }, { stickers: [...rest, first], show: SHOW }));
+  assert.ok(!lib.sameLayout({ stickers, show: SHOW }, { stickers: [{ ...first, x: 0.21 }, ...rest], show: SHOW }));
+  assert.ok(!lib.sameLayout({ stickers, show: SHOW }, { stickers, show: { ...SHOW, clock: true } }));
+});
+
+test('เก็บแล้วอ่านกลับได้เหมือนเดิม', () => assert.deepEqual(read(JSON.parse(JSON.stringify(library))), library));
+
+test('ข้อมูลเสียไม่ทำให้พัง ทิ้งเฉพาะอันที่เสีย', () => {
+  for (const bad of [null, undefined, 7, 'x', [], { mine: {}, ratings: 'abc', uses: null, group: 5 }, { mine: [null, 3, { id: 'mine:x' }, { id: 5, stickers: [] }, { id: 'เรียบ', stickers: [] }] }]) assert.deepEqual(read(bad), lib.EMPTY, JSON.stringify(bad));
+  const half = read({
+    mine: [{ ...mine('a', 'ก'), stickers: [{ ...stickers[0], x: 9 }, stickers[1], { id: 'p', kind: 'pet', pet: 'หายไป', face: 'sad', x: 0, y: 0, size: 1, turn: 0 }], show: 4 }, mine('a', 'id ซ้ำ'), { ...mine('b', ''), name: 8 }, mine('c', 'ก')],
+    ratings: { สามสี: { stars: 6 }, เรียบ: { stars: 2.5 }, จัดเอง: { stars: 1, note: 'ย'.repeat(300) }, เส้นทาง: { stars: 4, note: 3 }, 'mine:หาย': { stars: 4, note: '' } },
+    uses: { สามสี: { count: -1, at: 1 }, เรียบ: { count: 1, at: 'x' }, เส้นทาง: { count: 2, at: 3 } },
+    group: 'รถไฟ',
+  });
+  assert.equal(names(half.mine), 'ก,แบบของฉัน,ก 2');
+  assert.deepEqual(half.mine[0].stickers.map(({ id, ...s }) => [id, 'on' in s && s.on]).slice(0, 2), [['distance', true], ['route', false]]);
+  assert.deepEqual(half.mine[0].show, SHOW);
+  assert.deepEqual(half.ratings, { จัดเอง: { stars: 1, note: 'ย'.repeat(200) }, เส้นทาง: { stars: 4, note: '' } });
+  assert.deepEqual([half.uses, half.group], [{ เส้นทาง: { count: 2, at: 3 } }, 'รถไฟ']);
+});
+
+test('รวมไฟล์สำรอง: ของในเครื่องชนะ ชื่อซ้ำเติมเลข เกินจำนวนไม่เข้า กู้ซ้ำแล้วเท่าเดิม', () => {
+  const file: Library = {
+    ...lib.EMPTY,
+    mine: [mine('a', 'ชื่อเก่าในไฟล์'), mine('z', 'night run'), mine('y', 'สามสี')],
+    ratings: { สามสี: { stars: 1, note: 'เก่า' }, โปสการ์ด: { stars: 4, note: '' }, 'mine:z': { stars: 2, note: '' } },
+    uses: { สามสี: { count: 4, at: 99 }, เรียบ: { count: 2, at: 5 } },
+    group: 'รถไฟ',
+  };
+  const once = lib.merge(library, file, NAMES);
+  assert.equal(names(once.mine), 'วิ่งเช้า กับน้อง,Night Run,night run 2,สามสี 2');
+  assert.deepEqual(once.ratings, { ...library.ratings, โปสการ์ด: { stars: 4, note: '' }, 'mine:z': { stars: 2, note: '' } });
+  assert.deepEqual(once.uses, { ...library.uses, สามสี: { count: 9, at: 99 }, เรียบ: { count: 2, at: 5 } });
+  assert.equal(once.group, library.group);
+  assert.deepEqual(lib.merge(once, file, NAMES), once);
+
+  const full = { ...library, mine: Array.from({ length: lib.MOST_MINE - 1 }, (_, i) => mine(`${i}`, `แบบที่ ${i}`)) };
+  const over = lib.merge(full, file, NAMES);
+  assert.equal(over.mine.length, lib.MOST_MINE);
+  assert.equal(over.mine.at(-1)!.name, 'ชื่อเก่าในไฟล์');
+  assert.equal('mine:z' in over.ratings, false, 'แบบที่ไม่ได้เข้ามา ดาวก็ไม่ค้าง');
+  const long = lib.merge({ ...lib.EMPTY, mine: [mine('1', 'ก'.repeat(24))] }, { ...lib.EMPTY, mine: [mine('2', 'ก'.repeat(24))] }, NAMES).mine[1].name;
+  assert.equal(long, `${'ก'.repeat(22)} 2`);
+});
+
+test('ข้อความที่ส่งให้คนทำแอปมีเฉพาะแบบที่ให้ดาว ดาวเยอะอยู่บน', () => {
+  assert.equal(lib.ratingText(items, library), 'ดาวของแบบการ์ด ⭐\n★★★★★ Night Run (แบบของฉัน) · ชอบ\n★★★☆☆ สามสี\n★★★☆☆ เรียบ');
+});

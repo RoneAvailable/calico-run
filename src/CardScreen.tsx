@@ -1,11 +1,10 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type CSSProperties } from 'react';
 import {
   AccessibilityInfo,
   AppState,
-  Image,
   Keyboard,
   Linking,
   PanResponder,
@@ -17,31 +16,75 @@ import {
   Text,
   TextInput,
   View,
+  type NativeTouchEvent,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import { askTemp, cardDetails, cleanTemp, inline, localInput, SHOW, type Show } from './cardDetails';
-import { dropPhoto, loadDesign, loadPhoto, readDesign, removeCard, saveDesign, savePhoto, type Design, type Framing, type Photo } from './cardStore';
+import {
+  changeLibrary,
+  dropPhoto,
+  loadCutouts,
+  loadDesign,
+  loadLibrary,
+  loadPhoto,
+  makeCutout,
+  readDesign,
+  removeCard,
+  removeCutout,
+  saveCutout,
+  saveDesign,
+  savePhoto,
+  type Cutout,
+  type Design,
+  type Framing,
+  type Photo,
+} from './cardStore';
+import { Chip, Chips } from './Chips';
 import { download } from './download';
-import { arrivedBy, isFirstTrip, kmLeft, STATIONS, totalOf, type Trip } from './journey';
+import { arrivedBy, totalOf, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
+import { addMine, countUse, dropMine, editMine, EMPTY, newId, sameLayout, type Change, type Layout, type Library } from './library';
 import { Loading } from './Loading';
 import { log } from './log';
 import { loadFontsIn } from './offlineFiles';
-import { mood, pet, sound } from './pets';
+import { mood, pet, READY, sound } from './pets';
+import { petSticker } from './petStickers';
 import { Picture } from './Picture';
 import { nearbyPlaces, type Place } from './places';
-import { NO_BROWSER_GESTURES, STICKERS, clamp, type Hands } from './StickerLayer';
-import { TEMPLATES, hasRoute, type Template } from './templates';
+import { NO_BROWSER_GESTURES, pose, STICKERS, type Hands } from './StickerLayer';
+import {
+  clamp,
+  covers,
+  FACES,
+  FACTS,
+  follow,
+  MOST,
+  nextTurn,
+  reshape,
+  resized,
+  type Box,
+  type Extra,
+  type Face,
+  type Fact,
+  type Fingers,
+  type Spot,
+  type Sticker,
+} from './stickers';
+import { StickerTray } from './StickerTray';
+import { TemplatePicker, type Item } from './TemplatePicker';
+import { TEMPLATES, hasRoute } from './templates';
 import { color, font } from './theme';
 import { formatKm, type Run } from './track';
 
-type Size = { width: number; height: number };
 type Note = { text: string; settings?: true };
 type Kind = 'รูป' | 'วิดีโอ';
 
 const WEB = Platform.OS === 'web';
+const OWN = TEMPLATES.find((t) => t.stickers)!; // แบบของฉันทุกอันวาดด้วยแบบนี้
+const PET_IDS = READY.map((p) => p.id);
 const CENTERED: Framing = { x: 0.5, y: 0.5, zoom: 1 };
+const CAN_PASTE = WEB && navigator.clipboard?.read !== undefined; // iOS ต้องเปิดผ่าน https
 const FILM_LIMIT = 60_000; // ms ปกติเสร็จใน 10-15 วินาที
 const FORMATS = [
   { name: 'สตอรี่', height: 1920, ratio: [9, 16] },
@@ -49,6 +92,9 @@ const FORMATS = [
 ];
 
 const ASK_LIMIT = 8000; // ms
+const SLOP = 4; // px บนจอ นิ้วสั่นตอนแตะไม่นับเป็นการลาก
+const STRAY = 16; // px บนจอ นิ้วแรกขยับไม่เกินนี้แล้วนิ้วที่สองลง คือตั้งใจกาง ไม่ได้ลากอยู่
+const SPREAD = 24; // px บนจอ กางคร่อมชิ้นที่เลือกไว้แล้วเยื้องได้เท่านี้
 const SAVE_AFTER = 400; // ms หลังแก้ครั้งสุดท้าย ลากนิ้วอยู่จึงไม่เขียนทุกเฟรม
 // piece คือสติกเกอร์ที่ชิปนี้คุมเนื้อหาอยู่
 const DETAILS = [
@@ -58,9 +104,20 @@ const DETAILS = [
   { name: 'clock', label: 'เวลาเริ่ม', piece: 'clock' },
   { name: 'temp', label: 'อุณหภูมิ', piece: 'temp' },
 ] as const;
+const FACT_LABELS: Record<Fact, string> = {
+  route: 'เส้นทาง 🗺️',
+  distance: 'ระยะทาง 🏁',
+  title: 'ชื่อ ✏️',
+  place: 'สถานที่ 📍',
+  time: 'เวลา ⏱️',
+  pace: 'เพซ 💨',
+  date: 'วันที่ 📅',
+  clock: 'เวลาเริ่ม 🕕',
+  temp: 'อุณหภูมิ 🌡️',
+};
 
 /** ขนาดรูปบนกรอบ และจุดกึ่งกลางที่ดันกลับเข้ามาแล้วไม่ให้เห็นขอบว่าง */
-function fit(photo: Photo, box: Size, { x, y, zoom }: Framing) {
+function fit(photo: Photo, box: Box, { x, y, zoom }: Framing) {
   // เผื่อ 0.5% กันเส้นขอบบาง ๆ จากการปัดพิกเซล
   const scale = Math.max(box.width / photo.width, box.height / photo.height) * 1.005 * zoom;
   const width = photo.width * scale;
@@ -80,6 +137,8 @@ const blankCard = (run: Run): Design => ({
   when: localInput(run.startedAt),
   temp: '',
   framing: CENTERED,
+  mine: '',
+  kept: {},
 });
 
 let warned = false; // บอกเรื่องเก็บที่แต่งไว้ไม่ได้ครั้งเดียวพอ
@@ -95,60 +154,13 @@ const REASONS: { [name: string]: string | undefined } = {
   PageHidden: 'สลับไปแอปอื่นตอนทำวิดีโอไม่ได้นะ เปิดหน้านี้ค้างไว้แล้วลองใหม่',
 };
 
-const Thumb = memo(function Thumb({ item, run, date, clock, temp, uri, selected, left, fresh, onSelect }: {
-  item: Template;
-  run: Run;
-  date: string;
-  clock: string;
-  temp: string;
-  uri?: string;
-  selected: boolean;
-  left: number; // เมตรที่ยังขาด 0 คือใช้ได้แล้ว
-  fresh: boolean; // ปลดล็อกจากรอบนี้
-  onSelect(item: Template): void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`แบบ${item.name}${left ? ` ยังล็อกอยู่ อีก ${kmLeft(left)} กม.` : ''}`}
-      accessibilityState={{ selected }}
-      aria-pressed={selected}
-      onPress={() => onSelect(item)}
-      style={styles.thumb}
-    >
-      <View style={[styles.thumbRing, selected && { borderColor: color.soot }]}>
-        <View style={styles.thumbCard}>
-          <item.Card
-            run={run}
-            title=""
-            place=""
-            date={date}
-            clock={clock}
-            temp={temp}
-            photo={uri ? <Image source={{ uri }} style={styles.fill} /> : <View style={[styles.fill, { backgroundColor: color.pad }]} />}
-            width={84}
-            height={105}
-          />
-          {left > 0 && (
-            <View style={styles.lock}>
-              <Text style={styles.lockIcon}>🔒</Text>
-            </View>
-          )}
-        </View>
-        {fresh && <Text style={styles.fresh}>ใหม่ 🎁</Text>}
-      </View>
-      <Text style={[styles.small, selected && { fontFamily: font.textBold, color: color.soot }]}>{item.name}</Text>
-      {left > 0 && <Text style={styles.small}>อีก {kmLeft(left)} กม.</Text>}
-    </Pressable>
-  );
-});
-
-function Button({ label, emoji, onPress, disabled, look }: {
+function Button({ label, emoji, onPress, disabled, look, small }: {
   label: string;
   emoji: string;
   onPress(): void;
   disabled: boolean;
   look: 'main' | 'soft' | 'line';
+  small?: boolean; // อยู่แถวละสามปุ่ม
 }) {
   return (
     <Pressable
@@ -159,33 +171,10 @@ function Button({ label, emoji, onPress, disabled, look }: {
       onPress={onPress}
       style={({ pressed }) => [styles.button, styles[look], (pressed || disabled) && { opacity: 0.5 }]}
     >
-      <Text style={styles.buttonText}>
+      <Text style={[styles.buttonText, small && styles.buttonSmall]}>
         {label} {emoji}
       </Text>
     </Pressable>
-  );
-}
-
-function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress(): void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      aria-pressed={selected}
-      onPress={onPress}
-      style={[styles.chip, selected && { borderColor: color.soot, backgroundColor: color.soot }]}
-    >
-      <Text style={[styles.chipText, selected && { color: color.fur }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function Chips({ children }: { children: ReactNode }) {
-  const { wide, short } = useLayout();
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.chips, wide && !short && styles.wrap]}>
-      {children}
-    </ScrollView>
   );
 }
 
@@ -209,12 +198,25 @@ function Field({ label, emoji, value, onChange, placeholder }: { label: string; 
   );
 }
 
-type Props = { run: Run; runs: Run[]; trip: Trip; onBack(): void };
+/** ปุ่มบนแถบของสติกเกอร์ที่เลือกอยู่ */
+function Tool({ label, emoji, onPress }: { label: string; emoji: string; onPress(): void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.tool, pressed && { opacity: 0.5 }]}>
+      <Text style={styles.toolIcon}>{emoji}</Text>
+      <Text style={styles.toolName}>{label}</Text>
+    </Pressable>
+  );
+}
+
+type Props = { run: Run; runs: Run[]; trip: Trip; onBack(): void; onFeedback(text: string): void };
 
 /** เปิดที่แต่งค้างไว้ของรอบนี้ขึ้นมาก่อน แล้วค่อยให้แต่งต่อ */
 export function CardScreen(props: Props) {
   const { run, runs } = props;
-  const [old, setOld] = useState<{ design: Design; photo: Photo | null } | null>(null);
+  const [old, setOld] = useState<{ design: Design; photo: Photo | null; blank: boolean } | null>(null);
+  const [cutouts, setCutouts] = useState<Cutout[]>([]);
+  const [unread, setUnread] = useState(false); // เปิดกล่องรูปสติกเกอร์ไม่ได้ ในถาดจึงไม่ครบ
+  const [library, setLibrary] = useState<Library>(EMPTY);
   const [turn, setTurn] = useState(0);
 
   useEffect(() => {
@@ -222,28 +224,62 @@ export function CardScreen(props: Props) {
       log('เปิดที่แต่งไว้ไม่ได้', error);
       return null;
     };
-    Promise.all([loadDesign(run.id).catch(lost), loadPhoto(run.id).catch(lost)]).then(([text, photo]) => {
+    Promise.all([loadDesign(run.id).catch(lost), loadPhoto(run.id).catch(lost), loadCutouts(), loadLibrary(PET_IDS).catch(lost)]).then(([text, photo, { cutouts, trouble }, library]) => {
       const usable = TEMPLATES.filter((t) => (t.unlockAt ?? 0) * 1000 <= totalOf(runs));
-      setOld({ design: readDesign(text, blankCard(run), usable.map((t) => t.name), FORMATS.map((f) => f.name)), photo });
+      const design = readDesign(text, blankCard(run), usable.map((t) => t.name), FORMATS.map((f) => f.name), PET_IDS);
+      // รูปที่เอาออกจากถาดไปแล้วไม่ต้องค้างในการ์ด แต่ถ้ารอบนี้เปิดถาดไม่ได้ อย่าเพิ่งทิ้ง
+      if (trouble) lost(trouble);
+      else design.stickers = design.stickers.filter((s) => s.kind !== 'cutout' || cutouts.some((c) => c.id === s.cutout));
+      // แบบที่ใส่อยู่ถูกลบไปแล้ว ของบนการ์ดยังอยู่ครบ กลายเป็น "จัดเอง"
+      if (!library?.mine.some(({ id }) => id === design.mine)) design.mine = '';
+      setCutouts(cutouts);
+      setUnread(!!trouble);
+      setLibrary(library ?? EMPTY);
+      setOld({ design, photo, blank: !text });
     });
   }, []);
 
+  /** จอเปลี่ยนทันที ล้มเหลวคือลงเครื่องไม่ได้ แต่ยังใช้ต่อได้จนปิดแอป */
+  const change = (next: Change) => {
+    setLibrary(next);
+    return changeLibrary(next, PET_IDS).catch((error) => {
+      log('เก็บแบบของฉันกับดาวไม่ได้', error);
+      throw error;
+    });
+  };
+
   function restart() {
     removeCard(run.id).catch((error) => log('ล้างที่แต่งไว้ไม่ได้', error));
-    setOld({ design: blankCard(run), photo: null });
+    setOld({ design: blankCard(run), photo: null, blank: true });
     setTurn(turn + 1);
   }
 
-  return old ? <Editor key={turn} {...props} old={old.design} oldPhoto={old.photo} onRestart={restart} /> : <View style={styles.screen} />;
+  return old ? <Editor key={turn} {...props} old={old.design} oldPhoto={old.photo} blank={old.blank} cutouts={cutouts} setCutouts={setCutouts} unread={unread} library={library} change={change} onRestart={restart} /> : <View style={styles.screen} />;
 }
 
-function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & { old: Design; oldPhoto: Photo | null; onRestart(): void }) {
+type EditorProps = Props & {
+  old: Design;
+  oldPhoto: Photo | null;
+  blank: boolean; // ยังไม่เคยแต่ง
+  cutouts: Cutout[];
+  setCutouts(change: (all: Cutout[]) => Cutout[]): void;
+  unread: boolean;
+  library: Library;
+  change(next: Change): Promise<void>;
+  onRestart(): void;
+};
+
+function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cutouts, setCutouts, unread, library, change: changeSaved, onRestart }: EditorProps) {
   const [template, setTemplate] = useState(TEMPLATES.find((t) => t.name === old.template)!);
   const [format, setFormat] = useState(FORMATS.find((f) => f.name === old.format)!);
   const [title, setTitle] = useState(old.title);
   const [place, setPlace] = useState(old.place);
   const [nearby, setNearby] = useState<Place[]>([]);
   const [stickers, setStickers] = useState(old.stickers);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [pasting, setPasting] = useState(false); // ถาดสติกเกอร์เปิดอยู่
+  const [mine, setMine] = useState(old.mine);
+  const kept = useRef(old.kept);
   const [show, setShow] = useState(old.show);
   // เปลี่ยนเฉพาะบนการ์ด รอบที่บันทึกไว้คงเดิม
   const start = localInput(run.startedAt);
@@ -253,7 +289,7 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
   const fileName = `${pet.id}-run-${start.slice(0, 10)}-${formatKm(run.distance)}km`;
   const [photo, setPhoto] = useState(oldPhoto);
   const [framing, setFraming] = useState(old.framing);
-  const [box, setBox] = useState<Size | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   // 'รอ' คือหน้าต่างของเครื่องเปิดอยู่ (เลือกรูป แชร์) แอปไม่ได้ทำอะไร จึงไม่มีแมวเดิน
@@ -268,14 +304,25 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
   const stage = useRef<HTMLCanvasElement>(null);
   const tempField = useRef<ComponentRef<typeof TextInput>>(null);
   const ask = useRef<AbortController | null>(null); // null คือไม่ได้ถามอยู่ หรือไม่เอาคำตอบแล้ว
-  const touch = useRef<{ fingers: number; x: number; y: number; gap: number } | null>(null);
+  // from คือชิ้นที่กำลังจับ ไม่มีคือจับรูป · sure คือตกลงแล้วว่าจับอะไร นิ้วที่ลงเพิ่มไม่เปลี่ยนใจ
+  const touch = useRef<{ start: Fingers; last: Fingers; from?: Sticker; now?: Sticker; sure: boolean } | null>(null);
+  const corner = useRef({ x: 0, y: 0 }); // มุมการ์ดบนหน้า ตอนนิ้วแรกลง
+  const grabbed = useRef<string | null>(null); // สติกเกอร์ที่นิ้วใดนิ้วหนึ่งลงโดน
+  const boxes = useRef<{ [id: string]: Box }>({}); // ขนาดจริงก่อนย่อขยาย
+  const [, remeasured] = useState(0);
+  const latest = useRef(stickers);
+  latest.current = stickers;
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
+  const earlier = useRef<string | null>(null); // ชิ้นที่เลือกอยู่ก่อนนิ้วแรกลง
+  const seen = useRef<Sticker[]>([]); // ชิ้นที่เห็นบนการ์ดตอนนี้
 
   const making = busy === 'รูป' || busy === 'วิดีโอ';
   const live = { ...useLayout(), insets: useSafeAreaInsets() };
   const held = useRef(live);
   // สลับโครงแล้วการ์ดถูกสร้างใหม่ทั้งใบ หมุนจอตอนนิ้วยังแตะหรือกำลังทำไฟล์จึงรอให้เสร็จก่อน
   if (!dragging && !making) held.current = live;
-  const { width, height, wide, short, insets } = held.current;
+  const { width, height, short, insets } = held.current;
   const beside = width > height && width >= COLUMN; // การ์ดอยู่ซ้าย เครื่องมืออยู่ขวา
   const tall = height - insets.top - insets.bottom - 24;
   const room = width - insets.left - insets.right - 24;
@@ -297,10 +344,10 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
   useEffect(() => {
     setMade(null);
     if (!edits.current++) return; // เพิ่งเปิด ยังไม่ได้แต่งอะไร
-    unsaved.current = { template: template.name, format: format.name, title, place, stickers, show, when, temp, framing };
+    unsaved.current = { template: template.name, format: format.name, title, place, stickers, show, when, temp, framing, mine, kept: kept.current };
     const timer = setTimeout(keep, SAVE_AFTER);
     return () => clearTimeout(timer);
-  }, [template, format, title, place, stickers, show, when, temp, photo, framing]);
+  }, [template, format, title, place, stickers, show, when, temp, photo, framing, mine]);
 
   useEffect(() => {
     // Safari อาจปิดหน้าทิ้งหลังสลับแอปโดยไม่บอกอีก จึงเขียนตั้งแต่ตอนหน้าถูกซ่อน pagehide เผื่อตอนโหลดหน้าใหม่
@@ -325,60 +372,165 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
   const total = totalOf(runs);
   const before = totalOf(runs.filter((r) => r.startedAt < run.startedAt));
   const arrived = arrivedBy(run, runs, trip);
+
+  const items = useMemo(
+    (): Item[] => [
+      ...TEMPLATES.map((t) => ({ key: t.name, name: t.name, template: t })),
+      ...library.mine.map((m) => ({ key: m.id, name: m.name, template: OWN, mine: m })),
+    ],
+    [library.mine],
+  );
+  const chosen = items.find(({ key }) => key === mine) ?? items.find(({ key }) => key === template.name)!;
+  const changed = chosen.mine !== undefined && !sameLayout(chosen.mine, { stickers, show });
+  const layout = (): Layout => ({ stickers: latest.current, show });
+  /**
+   * จำที่จัดไว้กับแบบที่กำลังจะเปลี่ยนออก แตะกลับมาแล้วยังอยู่
+   * ของแบบที่ใส่อยู่ไม่ค้างใน kept ถ้าค้างคือแบบที่ใส่ถูกลบไปแล้ว และในนั้นคือที่จัดเองไว้ ห้ามเอาหน้าตาของแบบที่ลบไปทับ
+   */
+  const putAway = () => {
+    const { [mine]: own, ...rest } = kept.current;
+    kept.current = mine && !changed ? rest : { ...rest, [mine]: own ?? layout() };
+  };
   const choose = useCallback(
-    (item: Template) => {
-      const left = (item.unlockAt ?? 0) * 1000 - total;
-      if (left <= 0) {
-        setNote(null);
-        setTemplate(item);
-        return;
+    (item: Item) => {
+      const to = item.mine?.id ?? '';
+      if (to !== mine) {
+        putAway();
+        const { [to]: again, ...rest } = kept.current;
+        kept.current = rest;
+        const next = again ?? item.mine ?? layout();
+        setStickers(next.stickers);
+        setShow(next.show);
+        setMine(to);
+        setSelected(null);
+        needPets(next.stickers);
       }
-      // ของที่ปลดล็อกรออยู่ตามสถานีเฉพาะเส้นแรก เส้นอื่นบอกแค่ระยะรวม
-      const station = isFirstTrip(trip) && STATIONS.find((s) => s.km === item.unlockAt);
-      tell({
-        text: station
-          ? `🔒 แบบ${item.name}รออยู่ที่สถานี${station.name} วิ่งอีก ${kmLeft(left)} กม. ก็ถึงแล้ว${sound}`
-          : `🔒 แบบ${item.name}ยังล็อกอยู่ วิ่งอีก ${kmLeft(left)} กม. ก็ได้แล้ว${sound}`,
-      });
+      setNote(null);
+      setTemplate(item.template);
     },
-    [total, trip],
+    [mine, changed, show],
   );
 
-  const pan = useMemo(() => {
-    const stop = () => setDragging(false);
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => photo !== null,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
-        touch.current = null;
-        setDragging(true);
+  function addTemplate(name: string) {
+    const id = newId();
+    // ที่ขยับไว้กลายเป็นแบบใหม่แล้ว แบบเดิมกลับเป็นอย่างที่เก็บไว้
+    const { [mine]: _, ...rest } = kept.current;
+    kept.current = mine ? rest : { '': layout(), ...kept.current };
+    setMine(id);
+    changeSaved(addMine({ id, name, ...layout() })).then(
+      () => {
+        log('เก็บแบบของฉัน');
+        tell({ text: `เก็บแบบ "${name}" แล้ว ${mood.love} ใช้กับรอบไหนก็ได้` });
       },
+      cannotKeepLibrary,
+    );
+  }
+
+  function updateTemplate() {
+    changeSaved(editMine(mine, layout())).then(() => tell({ text: `อัปเดตแบบ "${chosen.name}" แล้ว ${mood.love} การ์ดใบก่อน ๆ ยังเหมือนเดิม` }), cannotKeepLibrary);
+  }
+
+  function removeTemplate() {
+    setMine(''); // ของบนการ์ดใบนี้อยู่ต่อเป็น "จัดเอง"
+    changeSaved(dropMine(mine)).then(() => tell({ text: `ลบแบบ "${chosen.name}" แล้ว การ์ดที่ทำไว้ยังอยู่${sound}` }), cannotKeepLibrary);
+  }
+
+  const cannotKeepLibrary = () => tell({ text: `${mood.shock} เก็บแบบลงเครื่องไม่ได้ ที่ว่างอาจเต็ม ยังใช้ต่อได้จนกว่าจะปิดแอป` });
+  // นับเมื่อบันทึกหรือแชร์สำเร็จเท่านั้น นับไม่ได้ก็ไม่ต้องกวน รูปได้ไปแล้ว
+  const used = () => changeSaved(countUse(chosen.key, Date.now())).catch(() => {});
+
+  const decorating = template.stickers;
+  const cardBox = { width: cardWidth, height: cardHeight };
+  const boxOf = (id: string) => boxes.current[id] ?? { width: 0, height: 0 };
+  // นิ้วบนการ์ดจัดการที่นี่ที่เดียว: นิ้วเดียวจับสิ่งที่อยู่ใต้นิ้ว สองนิ้วจับสิ่งที่อยู่ตรงกลางระหว่างนิ้ว
+  const pan = useMemo(() => {
+    const read = (touches: readonly NativeTouchEvent[]): Fingers => {
+      const [a, b = a] = touches;
+      return {
+        count: touches.length,
+        x: ((a.pageX + b.pageX) / 2 - corner.current.x) / shrink,
+        y: ((a.pageY + b.pageY) / 2 - corner.current.y) / shrink,
+        gap: Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY),
+        angle: (Math.atan2(b.pageY - a.pageY, b.pageX - a.pageX) * 180) / Math.PI,
+      };
+    };
+    const under = (at: Fingers) => {
+      const hit = seen.current.filter((s) => covers(s, at, boxOf(s.id), cardBox, s.id === earlier.current ? SPREAD / shrink : 0));
+      return hit.find((s) => s.id === earlier.current) ?? hit.at(-1);
+    };
+    const begin = (start: Fingers) => {
+      const was = touch.current;
+      const landed = () => seen.current.find((s) => s.id === grabbed.current);
+      let from = was ? (was.now ?? was.from) : landed();
+      if (start.count > 1 && !was?.sure) {
+        // ชิ้นเล็กกว่าระยะนิ้ว นิ้วจึงคร่อมชิ้น ไม่ได้ลงบนชิ้น ดูว่านิ้วไหนโดนอะไรไม่ได้
+        const owner = under(start) ?? (photo ? undefined : landed());
+        if (owner?.id !== from?.id) {
+          const first = was?.now && was.from; // นิ้วแรกเผลอขยับไปแล้ว คืนที่เดิม
+          if (first) change(first.id, () => first);
+          from = owner;
+        }
+      }
+      touch.current = { start, last: start, from, sure: was?.sure || start.count > 1 };
+      setSelected(from?.id ?? null);
+      if (from || photo) setDragging(true); // แตะที่ว่างตอนไม่มีรูป ยังเลื่อนหน้าได้
+    };
+    const stop = () => {
+      grabbed.current = null;
+      touch.current = null;
+      setDragging(false);
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => photo !== null || decorating === true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: ({ nativeEvent: { pageX, pageY, locationX, locationY } }) => {
+        corner.current = { x: pageX - locationX, y: pageY - locationY };
+        earlier.current = selectedNow.current;
+      },
+      onPanResponderStart: ({ nativeEvent: { touches } }) => begin(read(touches)), // ทุกนิ้วที่ลงเพิ่ม
       onPanResponderMove: ({ nativeEvent: { touches } }) => {
-        const [a, b = a] = touches;
-        if (!a || !photo || !box) return;
-        const now = {
-          fingers: touches.length,
-          x: (a.pageX + b.pageX) / 2,
-          y: (a.pageY + b.pageY) / 2,
-          gap: Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY),
-        };
         const was = touch.current;
-        touch.current = now;
-        // จำนวนนิ้วเปลี่ยน จุดกลางจะกระโดด ให้เริ่มวัดใหม่
-        if (!was || was.fingers !== now.fingers) return;
+        if (!was || !touches.length) return;
+        const now = read(touches);
+        // ยกนิ้วออกหนึ่งนิ้ว จุดกลางจะกระโดด ให้เริ่มวัดใหม่
+        if (was.start.count !== now.count) return begin(now);
+        const { last, from } = was;
+        was.last = now;
+        was.sure ||= Math.hypot(now.x - was.start.x, now.y - was.start.y) * shrink > STRAY;
+        if (from) {
+          const moved = (was.now = follow(from, was.start, now, boxOf(from.id), cardBox, SLOP / shrink));
+          change(from.id, () => moved);
+          return;
+        }
+        if (!photo || !box) return;
         setFraming((old) => {
           const at = fit(photo, box, old);
           return {
-            x: at.x - (now.x - was.x) / shrink / at.width,
-            y: at.y - (now.y - was.y) / shrink / at.height,
-            zoom: clamp(was.gap && now.gap ? (old.zoom * now.gap) / was.gap : old.zoom, 1, 4),
+            x: at.x - (now.x - last.x) / at.width,
+            y: at.y - (now.y - last.y) / at.height,
+            zoom: clamp(last.gap && now.gap ? (old.zoom * now.gap) / last.gap : old.zoom, 1, 4),
           };
         });
       },
       onPanResponderRelease: stop,
       onPanResponderTerminate: stop,
     });
-  }, [photo, box, shrink]);
+  }, [photo, box, shrink, cardWidth, cardHeight, decorating]);
+
+  useEffect(() => {
+    if (decorating) needPets(old.stickers);
+  }, []);
+
+  useEffect(() => {
+    if (unread && decorating && latest.current.some((s) => s.kind === 'cutout' && !has(s.cutout))) tell({ text: `${mood.cry} เปิดรูปสติกเกอร์ไม่ได้ กดกลับแล้วเปิดการ์ดใบนี้ใหม่นะ` });
+  }, [decorating, mine]);
+
+  const has = (cutout: string) => cutouts.some(({ id }) => id === cutout);
+
+  const needPets = (list: Sticker[]) =>
+    Promise.all(list.map((s) => s.kind === 'pet' && petSticker(s.pet, s.face))).catch(() =>
+      tell({ text: `${mood.cry} โหลดสติกเกอร์น้องได้ไม่ครบ เช็กเน็ตแล้วเปิดการ์ดใบนี้ใหม่` }),
+    );
 
   function tell(next: Note) {
     setNote(next);
@@ -440,12 +592,69 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
       return addPhoto(await ImagePicker.launchCameraAsync());
     }, 'เปิดกล้องไม่ได้ ลองเลือกรูปจากเครื่องแทน');
 
+  const change = (id: string, next: (old: Sticker) => Sticker) => setStickers((old) => old.map((s) => (s.id === id ? next(s) : s)));
+  const showFact = (kind: Fact, on: boolean) => change(kind, (old) => ({ ...old, on }) as Sticker);
+
+  const ready = (id: string, face: Face) =>
+    petSticker(id, face).then(
+      () => true,
+      () => tell({ text: `${mood.cry} โหลดสติกเกอร์นี้ไม่ได้ เช็กเน็ตแล้วแตะใหม่อีกครั้ง` }),
+    );
+
+  async function stick(extra: Extra) {
+    setNote(null);
+    const [who, unit] = extra.kind === 'pet' ? ['น้อง', 'ตัว'] : ['รูป', 'รูป'];
+    // แบบของฉันยังจำรูปที่เอาออกจากถาดไปแล้ว บนการ์ดมองไม่เห็นและเอาออกเองไม่ได้ จึงไม่นับและไม่เก็บต่อ
+    const real = (s: Sticker) => s.kind !== 'cutout' || unread || has(s.cutout);
+    if (latest.current.filter((s) => s.kind === extra.kind && real(s)).length >= MOST) return tell({ text: `การ์ดใบนี้มี${who}ครบ ${MOST} ${unit}แล้ว เอาออกสัก${unit}ก่อนนะ${sound}` });
+    if (extra.kind === 'pet' && !(await ready(extra.pet, extra.face))) return;
+    const id = Math.random().toString(36).slice(2);
+    const n = latest.current.length; // แปะติดกันหลายอันกระจายกันเอง
+    setStickers((old) => [...old.filter(real), { ...extra, id, x: 0.1 + 0.27 * (n % 4), y: 0.3 + 0.15 * (n % 3), size: 1, turn: 0 }]);
+    setSelected(id);
+    if (!beside) reveal();
+  }
+
+  /** เลื่อนขึ้นแค่พอให้เห็นชิ้นที่เพิ่งแปะ ถาดใต้การ์ดจะได้ยังอยู่ใต้นิ้ว แตะอันต่อไปได้เลย */
+  function reveal() {
+    if (!WEB) return scroll.current?.scrollTo({ y: 0 });
+    const page = scroll.current!.getScrollableNode() as unknown as HTMLElement;
+    const shown = (card.current as unknown as HTMLElement).getBoundingClientRect();
+    page.scrollTop -= Math.max(0, page.getBoundingClientRect().top - shown.top - shown.height * 0.2); // ชิ้นใหม่อยู่ต่ำกว่านี้เสมอ
+  }
+
+  async function addCutout(uri: string) {
+    const cutout = await makeCutout(uri);
+    setCutouts((all) => [...all, cutout]);
+    saveCutout(cutout).catch(cannotKeep);
+    await stick({ kind: 'cutout', cutout: cutout.id });
+  }
+
+  const pickCutout = () =>
+    attempt('รอ', async () => {
+      const { canceled, assets } = await ImagePicker.launchImageLibraryAsync();
+      if (!canceled) await addCutout(assets[0].uri);
+    }, 'เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น');
+
+  const pasteCutout = () =>
+    attempt('รอ', async () => {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) return addCutout(URL.createObjectURL(await item.getType(type)));
+      }
+      return { text: `ยังไม่มีรูปที่คัดลอกไว้ ไปคัดลอกรูปมาก่อนนะ${sound}` };
+    }, 'วางรูปไม่ได้ ถ้ามีปุ่ม "วาง" ขึ้นมาให้แตะด้วย หรือใช้ปุ่มเพิ่มรูปแทน');
+
+  function dropCutout({ id }: Cutout) {
+    setCutouts((all) => all.filter((c) => c.id !== id));
+    setStickers((old) => old.filter((s) => s.kind !== 'cutout' || s.cutout !== id));
+    removeCutout(id).catch((error) => log('เอารูปออกจากถาดไม่ได้', error));
+  }
+
   function put(name: keyof Show, on: boolean) {
     setShow((old) => ({ ...old, [name]: on }));
-    if (!on) return;
     // สติกเกอร์อันนี้อาจถูกปิดไว้ในแถว "แปะอะไรบ้าง" เปิดจากแถวนี้แล้วต้องเห็นบนการ์ดเลย
-    const { piece } = DETAILS.find((d) => d.name === name)!;
-    setStickers((old) => ({ ...old, [piece]: { ...old[piece], on: true } }));
+    if (on) showFact(DETAILS.find((d) => d.name === name)!.piece, true);
   }
 
   function retime(next: string) {
@@ -544,11 +753,15 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
       const { granted } = await MediaLibrary.requestPermissionsAsync(true);
       if (!granted) return { text: `${mood.shock} แอปยังบันทึกรูปไม่ได้ เปิดตั้งค่าแล้วอนุญาตให้เพิ่มรูปก่อน`, settings: true };
       await MediaLibrary.Asset.create(await timed('รูป', capture));
+      used();
       return { text: `บันทึกลงแอปรูปภาพแล้ว ${mood.love}` };
     }, 'บันทึกไม่ได้ เช็กว่าเครื่องยังมีที่ว่าง แล้วลองอีกครั้ง');
 
   const share = () =>
-    attempt('รูป', async () => Sharing.shareAsync(await timed('รูป', capture)), 'แชร์ไม่ได้ ลองกดบันทึกรูป แล้วแชร์จากแอปรูปภาพแทน');
+    attempt('รูป', async () => {
+      await Sharing.shareAsync(await timed('รูป', capture));
+      used(); // shortcut: iOS ไม่บอกว่ากดปิดแผ่นแชร์ จึงนับทุกครั้ง แก้เมื่อออกแอป iOS
+    }, 'แชร์ไม่ได้ ลองกดบันทึกรูป แล้วแชร์จากแอปรูปภาพแทน');
 
   const saveWeb = (kind: Kind, work: () => Promise<File>) =>
     attempt(kind, async () => {
@@ -559,10 +772,12 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
       setBusy('รอ');
       if (!navigator.canShare?.({ files: [file] })) {
         download(file);
+        used();
         return { text: `ดาวน์โหลด${kind}แล้ว ${mood.love}` };
       }
       try {
         await navigator.share({ files: [file] });
+        used();
       } catch (error) {
         const { name } = error as Error;
         if (name === 'AbortError') return; // ผู้ใช้ปิดหน้าต่างแชร์เอง
@@ -577,12 +792,19 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
   const at = photo && box && fit(photo, box, framing);
   const locked = busy !== null || loading || asking;
   const recording = busy === 'วิดีโอ';
-  const decorating = template.stickers;
   const hands: Hands = {
-    spots: stickers,
     shrink,
-    onMove: (name, x, y) => setStickers((old) => ({ ...old, [name]: { ...old[name], x, y } })),
-    onHold: setDragging,
+    onGrab: (id) => {
+      grabbed.current ??= id;
+    },
+    // นิ้วอื่นค้างอยู่บนปุ่ม การ์ดจึงไม่ได้เริ่มจับ ไม่ล้างแล้วครั้งหน้าลากที่ว่างจะไปขยับชิ้นนี้
+    onDrop: () => {
+      if (!touch.current) grabbed.current = null;
+    },
+    onSize: (id, size) => {
+      boxes.current[id] = size;
+      if (id === selected) remeasured((n) => n + 1);
+    },
   };
   const details = cardDetails(when || start, show, temp);
   const empty: { [name: string]: boolean } = {
@@ -593,7 +815,45 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
     clock: !details.clock,
     temp: !details.temp,
   };
+  const pasted = (kind: Fact) => !empty[kind] && stickers.some((s) => s.kind === kind && 'on' in s && s.on);
+  seen.current = decorating ? stickers.filter((s) => ('on' in s ? pasted(s.kind) : s.kind === 'pet' || has(s.cutout))) : [];
+  const picked = seen.current.find((s) => s.id === selected);
+  const untouched = stickers.length === STICKERS.length && stickers.every((s, i) => s === STICKERS[i]);
 
+  // ลากหนึ่งเฟรมไม่ต้องวาดถาดกับแถวแบบใหม่ ทำได้เพราะคำสั่งข้างในอ่านค่าล่าสุดจาก ref และ setState เท่านั้น
+  const tray = useMemo(
+    () => <StickerTray cutouts={cutouts} onStick={stick} onAdd={pickCutout} onPaste={CAN_PASTE ? pasteCutout : undefined} onRemove={dropCutout} onClose={() => setPasting(false)} />,
+    [cutouts, beside],
+  );
+  const uri = photo?.uri;
+  const picker = useMemo(
+    () => (
+      <TemplatePicker
+        items={items}
+        chosen={chosen}
+        library={library}
+        change={changeSaved}
+        onChoose={choose}
+        onAdd={addTemplate}
+        onUpdate={updateTemplate}
+        onRemove={removeTemplate}
+        onSend={onFeedback}
+        tell={tell}
+        changed={changed}
+        blank={blank && chosen.key === OWN.name}
+        total={total}
+        before={before}
+        run={run}
+        trip={trip}
+        when={when || start}
+        show={(mine && kept.current['']?.show) || show} // แบบของแอปกลับไปใช้ค่านี้เมื่อถอดแบบของฉัน
+        temp={temp}
+        uri={uri}
+        cutouts={cutouts}
+      />
+    ),
+    [items, library, choose, chosen.key, total, before, trip, when, temp, uri, cutouts],
+  );
   const saved = <Text style={[styles.small, styles.tip]}>✅ เซฟรอบนี้แล้ว กลับมาทำรูปอีกกี่ใบก็ได้</Text>;
   const arrival = arrived && (
     <Text style={styles.arrived}>
@@ -602,10 +862,32 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
     </Text>
   );
   const hint = (photo || decorating) && (
-    <Text style={[styles.small, styles.tip]}>
-      {!decorating ? 'ลากเพื่อขยับรูป กางสองนิ้วเพื่อซูม 🐾' : photo ? 'ลากได้ทั้งสติกเกอร์และรูป กางสองนิ้วเพื่อซูมรูป 🐾' : `ลากสติกเกอร์ไปแปะตรงไหนก็ได้${sound} 🐾`}
-    </Text>
+    <Text style={[styles.small, styles.tip]}>{decorating ? 'ลากได้ กางสองนิ้วย่อ ขยาย หมุน 🐾' : 'ลากเพื่อขยับรูป กางสองนิ้วเพื่อซูม 🐾'}</Text>
   );
+
+  function toolbar(sticker: Sticker) {
+    const { id } = sticker;
+    const own = (next: (old: Sticker) => Partial<Spot>) =>
+      change(id, (old) => reshape(old, next(old), boxOf(id), cardBox));
+    const nextFace = async () => {
+      const now = latest.current.find((s) => s.id === id);
+      if (now?.kind !== 'pet') return;
+      const face = FACES[(FACES.indexOf(now.face) + 1) % FACES.length];
+      if (await ready(now.pet, face)) change(id, (old) => ({ ...old, face }) as Sticker);
+    };
+    return (
+      <View accessibilityRole="toolbar" style={[styles.tools, recording && { pointerEvents: 'none' }]}>
+        <Tool label="เล็กลง" emoji="➖" onPress={() => own((s) => ({ size: resized(s.size, 1 / 1.2) }))} />
+        <Tool label="ใหญ่ขึ้น" emoji="➕" onPress={() => own((s) => ({ size: resized(s.size, 1.2) }))} />
+        <Tool label="หมุน" emoji="🔄" onPress={() => own((s) => ({ turn: nextTurn(s.turn) }))} />
+        <Tool label="บนสุด" emoji="🔝" onPress={() => setStickers((old) => [...old.filter((s) => s.id !== id), ...old.filter((s) => s.id === id)])} />
+        {sticker.kind === 'pet' && <Tool label="สีหน้า" emoji={mood.laugh} onPress={nextFace} />}
+        <Tool label="เอาออก" emoji="🗑️" onPress={() => ('on' in sticker ? showFact(sticker.kind, false) : setStickers((old) => old.filter((s) => s.id !== id)))} />
+      </View>
+    );
+  }
+  // ที่เดียวกันเสมอไม่ว่าจะเลือกชิ้นอยู่หรือเปล่า ของข้างล่างจึงไม่ขยับหนีนิ้ว
+  const slot = <View style={[styles.slot, beside && { marginBottom: 8 }]}>{picked ? toolbar(picked) : <>{saved}{hint}</>}</View>;
   const preview = (
     <View
       style={[
@@ -616,9 +898,8 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
         recording && { pointerEvents: 'none' },
       ]}
     >
-      {!beside && saved}
       {!beside && arrival}
-      <View {...pan.panHandlers} style={[styles.preview, { width: previewWidth, height: previewHeight }, WEB && photo && NO_BROWSER_GESTURES]}>
+      <View {...pan.panHandlers} style={[styles.preview, { width: previewWidth, height: previewHeight }, (photo || picked) && NO_BROWSER_GESTURES]}>
         <View style={{ width: cardWidth, height: cardHeight, transformOrigin: 'top left', transform: [{ scale: shrink }] }}>
           <View
             ref={card}
@@ -630,6 +911,7 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
               title={title.trim()}
               place={place.trim()}
               {...details}
+              layout={{ stickers, cutouts }}
               hands={hands}
               width={cardWidth}
               height={cardHeight}
@@ -663,16 +945,18 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
               }
             />
           </View>
+          {/* อยู่นอกการ์ด จึงไม่มีทางติดไปในรูปหรือวิดีโอ */}
+          {picked && <View style={[pose(picked, cardBox), boxes.current[picked.id], styles.frame, { borderWidth: 2 / shrink / picked.size, outlineWidth: 2 / shrink / picked.size }]} />}
         </View>
-        {!photo && (
-          // แบบสติกเกอร์ต้องเหลือที่ให้ลากสติกเกอร์ ปุ่มจึงเท่าตัวหนังสือ
+        {!photo && !(decorating && (picked || !untouched)) && (
+          // แบบจัดเองต้องเหลือที่ให้ลากสติกเกอร์ ปุ่มจึงเท่าตัวหนังสือ เริ่มจัดแล้วต้องหายไป ชิ้นที่ลากมาตรงนี้จะได้หยิบคืนได้
           <Pressable accessibilityRole="button" accessibilityLabel="ใส่รูปของวันนี้" disabled={busy !== null} onPress={pickPhoto} style={decorating ? styles.hintSmall : styles.hint}>
             <Text style={[styles.hintText, (short || width < 375) && styles.hintTight]}>{decorating ? 'ใส่รูป 📸' : 'แตะใส่รูปวันนี้ 📸'}</Text>
           </Pressable>
         )}
         {recording && <canvas ref={stage} width={1080} height={format.height} style={{ position: 'absolute', width: '100%', height: '100%' }} />}
       </View>
-      {!beside && hint}
+      {!beside && slot}
     </View>
   );
 
@@ -699,6 +983,7 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
           ))}
         </View>
       </View>
+      {beside && slot}
 
       <ScrollView
         ref={scroll}
@@ -710,43 +995,24 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
         // บนเว็บคีย์บอร์ดทำให้หน้าเลื่อนเอง ถ้าตั้ง on-drag คีย์บอร์ดจะปิดทันทีที่เปิด
         keyboardDismissMode={WEB ? 'none' : 'on-drag'}
       >
-        {beside ? <View style={styles.group}>{saved}{arrival}{hint}</View> : preview}
-
-        <View style={styles.row}>
-          <Button look="soft" label="เลือกรูป" emoji="🖼️" onPress={pickPhoto} disabled={busy !== null} />
-          <Button look="soft" label="ถ่ายรูป" emoji="📸" onPress={takePhoto} disabled={busy !== null} />
+        <View style={styles.top}>
+          {beside ? arrival : preview}
+          {decorating && pasting && tray}
+          <View style={[styles.row, decorating && { gap: 8 }]}>
+            <Button look="soft" label="เลือกรูป" emoji="🖼️" onPress={pickPhoto} disabled={busy !== null} small={decorating} />
+            <Button look="soft" label="ถ่ายรูป" emoji="📸" onPress={takePhoto} disabled={busy !== null} small={decorating} />
+            {decorating && !pasting && <Button look="soft" label="แปะน้อง" emoji={mood.face} onPress={() => setPasting(true)} disabled={busy !== null} small />}
+          </View>
+          {picker}
         </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.thumbs, wide && !short && styles.wrap]}>
-          {TEMPLATES.map((item) => (
-            <Thumb
-              key={item.name}
-              item={item}
-              run={run}
-              {...details}
-              uri={photo?.uri}
-              selected={item === template}
-              left={Math.max(0, (item.unlockAt ?? 0) * 1000 - total)}
-              fresh={item.unlockAt !== undefined && item.unlockAt * 1000 > before && item.unlockAt * 1000 <= before + run.distance}
-              onSelect={choose}
-            />
-          ))}
-        </ScrollView>
 
         {decorating && (
           <View style={styles.group}>
             <Text style={[styles.label, styles.inset]}>แปะอะไรบ้าง 🐾</Text>
             <Chips>
-              {(Object.keys(stickers) as (keyof typeof stickers)[])
-                .filter((name) => !empty[name])
-                .map((name) => (
-                  <Chip
-                    key={name}
-                    label={stickers[name].label}
-                    selected={stickers[name].on}
-                    onPress={() => setStickers((old) => ({ ...old, [name]: { ...old[name], on: !old[name].on } }))}
-                  />
-                ))}
+              {FACTS.filter((kind) => !empty[kind]).map((kind) => (
+                <Chip key={kind} label={FACT_LABELS[kind]} selected={pasted(kind)} onPress={() => showFact(kind, !pasted(kind))} />
+              ))}
             </Chips>
           </View>
         )}
@@ -774,7 +1040,7 @@ function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & {
           <Chips>
             {DETAILS.map(({ name, label, piece }) => {
               // ขึ้นตามที่เห็นบนการ์ดจริง ปิดสติกเกอร์ไปแล้วชิปนี้ก็ดับด้วย
-              const on = show[name] && !empty[piece] && (!decorating || stickers[piece].on);
+              const on = show[name] && !empty[piece] && (!decorating || pasted(piece));
               return (
                 <Chip
                   key={name}
@@ -907,8 +1173,15 @@ const styles = StyleSheet.create({
   formats: { flexDirection: 'row', borderRadius: 22, backgroundColor: color.padSoft },
   format: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22 },
   content: { gap: 20, paddingBottom: 24 },
-  stage: { alignItems: 'center', gap: 8, paddingVertical: 16, backgroundColor: color.padSoft },
+  top: { gap: 12 }, // ชิดกันพอให้เปิดการ์ดมาแล้วเห็นแถวแบบ
+  stage: { alignItems: 'center', gap: 8, paddingVertical: 12, backgroundColor: color.padSoft },
   preview: { borderRadius: 14, overflow: 'hidden' },
+  frame: { borderColor: color.soot, borderRadius: 4, outlineColor: color.fur, outlineStyle: 'solid', pointerEvents: 'none' }, // สองสีคู่กัน เห็นบนรูปทั้งมืดและสว่าง
+  slot: { minHeight: 48, justifyContent: 'center' },
+  tools: { flexDirection: 'row', justifyContent: 'center', gap: 4 },
+  tool: { minWidth: 46, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: color.pad },
+  toolIcon: { fontSize: 18, lineHeight: 26 },
+  toolName: { fontFamily: font.textBold, fontSize: 12, lineHeight: 20, color: color.soot },
   hint: { ...StyleSheet.absoluteFill, alignItems: 'center', paddingTop: '50%' },
   hintSmall: { position: 'absolute', top: '46%', left: '8%', minHeight: 44 }, // ช่องเดียวที่ไม่มีสติกเกอร์อยู่เลยตอนเปิดครบ
   hintText: {
@@ -929,34 +1202,12 @@ const styles = StyleSheet.create({
   soft: { backgroundColor: color.pad },
   line: { borderColor: color.soot },
   buttonText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
-  thumbs: { gap: 12, paddingTop: 6, paddingHorizontal: 20 },
-  thumb: { alignItems: 'center', gap: 4 },
-  thumbRing: { padding: 3, borderWidth: 2, borderRadius: 14, borderColor: color.line },
-  thumbCard: { width: 84, height: 105, borderRadius: 9, overflow: 'hidden', backgroundColor: color.fur },
-  lock: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: `${color.fur}B3` },
-  lockIcon: { fontSize: 28, lineHeight: 40 },
-  fresh: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    overflow: 'hidden',
-    paddingHorizontal: 8,
-    borderRadius: 11,
-    backgroundColor: color.ginger,
-    fontFamily: font.textBold,
-    fontSize: 13,
-    lineHeight: 22,
-    color: color.soot,
-  },
+  buttonSmall: { fontSize: 15 },
   arrived: { paddingHorizontal: 20, fontFamily: font.textBold, fontSize: 16, lineHeight: 26, textAlign: 'center', color: color.soot },
   small: { fontFamily: font.textMed, fontSize: 14, lineHeight: 22, color: color.ash },
   tip: { paddingHorizontal: 20, textAlign: 'center' },
   group: { gap: 8 },
   inset: { marginHorizontal: 20 },
-  chips: { gap: 8, paddingHorizontal: 20 },
-  wrap: { width: '100%', flexWrap: 'wrap' }, // จอใหญ่ขึ้นบรรทัดใหม่ เมาส์เลื่อนข้างไม่ถนัด
-  chip: { minWidth: 44, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1.5, borderColor: color.ash, borderRadius: 22 },
-  chipText: { fontFamily: font.textMed, fontSize: 15, lineHeight: 24, color: color.soot },
   credit: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   field: { gap: 6, paddingHorizontal: 20 },
   label: { fontFamily: font.textBold, fontSize: 16, lineHeight: 26, color: color.soot },

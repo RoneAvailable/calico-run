@@ -1,0 +1,170 @@
+// แบบของฉัน ดาว โน้ต และจำนวนครั้งที่ใช้ เป็นข้อมูลล้วน อ่านเขียนเครื่องอยู่ใน cardStore.ts
+// แบบของแอปใช้ชื่อเป็น key แบบของฉันใช้ id เป็น key จึงเปลี่ยนชื่อได้โดยดาวไม่หาย
+import type { Cutout } from './cardStore.ts';
+import { readShow, SHOW, type Show } from './cardDetails.ts';
+import { FACTS, readStickers, type Sticker } from './stickers.ts';
+
+/** หน้าตาของการ์ดแบบ "จัดเอง" ไม่มีรูปถ่ายและข้อความที่พิมพ์ จึงใช้กับรอบไหนก็ได้ */
+export type Layout = { stickers: Sticker[]; show: Show };
+export type Mine = Layout & { id: string; name: string };
+export type Rating = { stars: number; note: string };
+export type Use = { count: number; at: number };
+export type Library = {
+  mine: Mine[]; // ใหม่อยู่หน้า
+  ratings: { [key: string]: Rating };
+  uses: { [key: string]: Use };
+  group: string; // ชิปที่แตะไว้ล่าสุด
+};
+export type Change = (old: Library) => Library;
+export type Named = { key: string; name: string };
+export type Order = 'stars' | 'recent';
+
+export const ALL = 'ทั้งหมด';
+export const GROUPS = [ALL, 'ล่าสุด', 'ใช้บ่อย', 'ของฉัน', 'สติกเกอร์', 'รถไฟ', 'เรียบ'];
+export const MOST_MINE = 30; // แบบละไม่เกินราว 7 KB รวมแล้วยังเหลือที่ให้รอบวิ่ง
+export const LONGEST_NAME = 24;
+export const LONGEST_NOTE = 200;
+export const EMPTY: Library = { mine: [], ratings: {}, uses: {}, group: ALL };
+
+const MINE = 'mine:';
+const NO_NAME = 'แบบของฉัน';
+// แบบใหม่ที่ยังไม่อยู่ในนี้ได้หมวด "เรียบ" และค้นด้วยชื่อไทยได้อย่างเดียว
+const KINDS: { [name: string]: string | undefined } = { จัดเอง: 'สติกเกอร์', ตั๋วรถไฟ: 'รถไฟ', ป้ายสถานี: 'รถไฟ', หนังสือพิมพ์: 'รถไฟ', โปสการ์ด: 'รถไฟ' };
+const ENGLISH: { [name: string]: string | undefined } = {
+  จัดเอง: 'custom free sticker',
+  สามสี: 'calico cat plain',
+  โพลารอยด์: 'polaroid plain',
+  เส้นทาง: 'route map plain',
+  เรียบ: 'plain simple minimal',
+  ตั๋วรถไฟ: 'train ticket',
+  ป้ายสถานี: 'train station sign',
+  หนังสือพิมพ์: 'newspaper news train',
+  โปสการ์ด: 'postcard train',
+};
+
+export const isMine = (key: string) => key.startsWith(MINE);
+export const newId = () => MINE + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const kindOf = ({ key }: Named) => (isMine(key) ? 'สติกเกอร์' : (KINDS[key] ?? 'เรียบ'));
+
+// NFKC ทำให้สระอำที่พิมพ์สองแบบเป็นตัวเดียวกัน
+const plain = (text: string) => text.normalize('NFKC').toLowerCase();
+const tight = (text: string) => plain(text).replace(/\s/g, '');
+
+export function inGroup<T extends Named>(items: T[], group: string, library: Library): T[] {
+  const { uses } = library;
+  const used = () => ordered(items.filter(({ key }) => uses[key]), 'recent', library);
+  if (group === ALL) return items;
+  if (group === 'ล่าสุด') return used();
+  if (group === 'ใช้บ่อย') return used().sort((a, b) => uses[b.key].count - uses[a.key].count);
+  if (group === 'ของฉัน') return items.filter(({ key }) => isMine(key));
+  return items.filter((item) => kindOf(item) === group);
+}
+
+/** ที่ยังไม่มีดาวหรือไม่เคยใช้อยู่ท้าย เท่ากันเรียงตามเดิม */
+export function ordered<T extends Named>(items: T[], by: Order | null, { ratings, uses }: Library): T[] {
+  if (!by) return items;
+  const rank = ({ key }: T) => (by === 'stars' ? ratings[key]?.stars : uses[key]?.at) ?? 0;
+  return [...items].sort((a, b) => rank(b) - rank(a));
+}
+
+/** ต้องเจอทุกคำ คำไหนอยู่ในชื่อไทย ชื่ออังกฤษ หรือหมวดก็ได้ */
+export function search<T extends Named>(items: T[], text: string): T[] {
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  return items.filter((item) => {
+    const all = [item.name, ENGLISH[item.key] ?? '', kindOf(item), isMine(item.key) ? 'ของฉัน mine sticker' : ''].map(tight);
+    return words.every((word) => all.some((part) => part.includes(word)));
+  });
+}
+
+export const tidyName = (name: string) => name.trim().replace(/\s+/g, ' ');
+const taken = (name: string, others: string[]) => others.some((other) => tight(other) === tight(name));
+
+/** เหตุที่ใช้ชื่อนี้ไม่ได้ ใช้ได้คืน null */
+export function nameProblem(name: string, others: string[]) {
+  const length = tidyName(name).length;
+  if (!length) return 'ตั้งชื่อก่อนนะ';
+  if (length > LONGEST_NAME) return `ชื่อยาวได้ไม่เกิน ${LONGEST_NAME} ตัว`;
+  return taken(name, others) ? 'มีแบบชื่อนี้แล้ว ลองชื่ออื่นนะ' : null;
+}
+
+/** ชื่อจากไฟล์สำรองที่ซ้ำกับในเครื่อง เติมเลขต่อท้ายให้ */
+function freeName(name: unknown, others: string[]) {
+  const base = (typeof name === 'string' && tidyName(name).slice(0, LONGEST_NAME)) || NO_NAME;
+  let free = base;
+  for (let n = 2; taken(free, others); n++) free = `${base.slice(0, LONGEST_NAME - ` ${n}`.length)} ${n}`;
+  return free;
+}
+
+const without = <T,>(all: { [key: string]: T }, gone: string) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== gone));
+
+export const addMine = (mine: Mine): Change => (old) => ({ ...old, mine: [mine, ...old.mine] });
+export const editMine = (id: string, change: Partial<Omit<Mine, 'id'>>): Change => (old) => ({ ...old, mine: old.mine.map((m) => (m.id === id ? { ...m, ...change } : m)) });
+export const dropMine = (id: string): Change => (old) => ({ ...old, mine: old.mine.filter((m) => m.id !== id), ratings: without(old.ratings, id), uses: without(old.uses, id) });
+export const rate = (key: string, rating: Partial<Rating>): Change => (old) => ({ ...old, ratings: { ...old.ratings, [key]: { ...(old.ratings[key] ?? { stars: 0, note: '' }), ...rating } } });
+export const unrate = (key: string): Change => (old) => ({ ...old, ratings: without(old.ratings, key) });
+export const countUse = (key: string, now: number): Change => (old) => ({ ...old, uses: { ...old.uses, [key]: { count: (old.uses[key]?.count ?? 0) + 1, at: now } } });
+
+export function sameLayout(a: Layout, b: Layout) {
+  // ลำดับของฟิลด์เปลี่ยนหลังอ่านกลับจากเครื่อง จึงเรียงก่อนเทียบ
+  const flat = ({ stickers, show }: Layout) => JSON.stringify([...stickers, show].map((part) => Object.entries(part).sort()));
+  return flat(a) === flat(b);
+}
+
+const OFF = FACTS.map((kind): Sticker => ({ id: kind, kind, on: false, x: 0.5, y: 0.5, size: 1, turn: 0 }));
+
+/** null คือเสียจนไม่เหลืออะไรให้ใช้ */
+export const readLayout = (old: any, pets: string[]): Layout | null =>
+  Array.isArray(old?.stickers) ? { stickers: readStickers(old.stickers, OFF, pets), show: readShow(old.show, SHOW) } : null;
+
+const list = (value: unknown): any[] => (Array.isArray(value) ? value : []);
+
+/** ใช้ทั้งกับของในเครื่องและไฟล์สำรอง อันไหนเสียทิ้งเฉพาะอันนั้น */
+export function readLibrary(old: any, pets: string[]): Library {
+  const mine: Mine[] = [];
+  for (const m of list(old?.mine)) {
+    const layout = readLayout(m, pets);
+    if (!layout || typeof m.id !== 'string' || !isMine(m.id) || mine.some(({ id }) => id === m.id) || mine.length >= MOST_MINE) continue;
+    mine.push({ id: m.id, name: freeName(m.name, mine.map(({ name }) => name)), ...layout });
+  }
+  const pick = <T,>(all: any, read: (value: any) => T | null) =>
+    Object.fromEntries(
+      Object.entries(all ?? {}).flatMap(([key, value]) => {
+        const good = isMine(key) && !mine.some(({ id }) => id === key) ? null : read(value); // แบบถูกลบไปแล้ว ดาวไม่ต้องค้าง
+        return good ? [[key, good]] : [];
+      }),
+    ) as { [key: string]: T };
+  return {
+    mine,
+    ratings: pick(old?.ratings, (r) => (Number.isInteger(r?.stars) && r.stars >= 1 && r.stars <= 5 ? { stars: r.stars, note: typeof r.note === 'string' ? r.note.slice(0, LONGEST_NOTE) : '' } : null)),
+    uses: pick(old?.uses, (u) => (Number.isInteger(u?.count) && u.count > 0 && Number.isFinite(u.at) ? { count: u.count, at: u.at } : null)),
+    group: GROUPS.includes(old?.group) ? old.group : ALL,
+  };
+}
+
+/** รวมของจากไฟล์สำรอง ของในเครื่องชนะเสมอ กู้ไฟล์เดิมซ้ำจึงไม่มีอะไรเพิ่ม · names คือชื่อแบบของแอป */
+export function merge(have: Library, file: Library, names: string[]): Library {
+  const mine = [...have.mine];
+  for (const m of file.mine) {
+    if (mine.length < MOST_MINE && !mine.some(({ id }) => id === m.id)) mine.push({ ...m, name: freeName(m.name, [...names, ...mine.map(({ name }) => name)]) });
+  }
+  const kept = <T,>(all: { [key: string]: T }) => Object.entries(all).filter(([key]) => !isMine(key) || mine.some(({ id }) => id === key));
+  const uses = { ...have.uses };
+  // ใช้ค่าที่มากกว่า ไม่บวกกัน เพราะไฟล์สำรองนับรอบเดิมไว้แล้ว
+  for (const [key, use] of kept(file.uses)) uses[key] = { count: Math.max(use.count, uses[key]?.count ?? 0), at: Math.max(use.at, uses[key]?.at ?? 0) };
+  return { ...have, mine, uses, ratings: { ...Object.fromEntries(kept(file.ratings)), ...have.ratings } };
+}
+
+/** รูปสติกเกอร์ที่แบบของฉันใช้อยู่ */
+export const cutoutsOf = (library: Library, cutouts: Cutout[]) =>
+  cutouts.filter(({ id }) => library.mine.some(({ stickers }) => stickers.some((s) => s.kind === 'cutout' && s.cutout === id)));
+
+/** ข้อความที่ฝากไว้ในหน้าความคิดเห็น คนส่งได้อ่านก่อนส่ง */
+export const ratingText = (items: Named[], library: Library) =>
+  [
+    'ดาวของแบบการ์ด ⭐',
+    ...ordered(items, 'stars', library).flatMap(({ key, name }) => {
+      const rating = library.ratings[key];
+      const note = rating?.note.trim();
+      return rating ? [`${'★'.repeat(rating.stars)}${'☆'.repeat(5 - rating.stars)} ${name}${isMine(key) ? ' (แบบของฉัน)' : ''}${note ? ` · ${note}` : ''}`] : [];
+    }),
+  ].join('\n');

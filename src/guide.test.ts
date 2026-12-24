@@ -12,7 +12,7 @@ const IPHONE = ['เพิ่มไปยังหน้าจอโฮม', '�
 
 test('ปุ่มที่คู่มือพูดถึงยังมีอยู่ในแอป', () => {
   const app = readdirSync(import.meta.dirname)
-    .filter((name) => /\.tsx$/.test(name) && name !== 'GuideScreen.tsx')
+    .filter((name) => (/\.tsx$/.test(name) || name === 'library.ts') && name !== 'GuideScreen.tsx')
     .map((name) => readFileSync(`${import.meta.dirname}/${name}`, 'utf8'))
     .join('\n');
   for (const { title, lines } of GUIDE)

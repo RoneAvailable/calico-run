@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 
 // pets.ts เรียก require ของ Metro เพื่อเอาภาพ ใน node ไม่มี จึงใส่ตัวแทน
 (globalThis as any).require = () => 1;
 const { EVERYONE, PETS, READY, petOfDay, pickPet } = await import('./pets.ts');
+const { FACES } = await import('./stickers.ts');
 
 const light = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -28,6 +30,10 @@ test('id ไม่ซ้ำ และน้องที่ยังไม่ม�
   assert.equal(pickPet('ไม่รู้จัก').id, 'rotduan');
   assert.equal(pickPet(null).id, 'rotduan');
   assert.equal(pickPet('snow').id, 'snow');
+});
+
+test('น้องที่เลือกได้มีสติกเกอร์ครบทุกสีหน้า', () => {
+  for (const { id } of READY) for (const face of FACES) assert.ok(existsSync(new URL(`../assets/pets/moods/${id}-${face}.png`, import.meta.url)), `${id}-${face}`);
 });
 
 test('ธีมทุกตัวสลับวันละตัวตามเวลาเครื่อง และวนครบ', () => {

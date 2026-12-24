@@ -6,6 +6,8 @@ import { loadFontsIn } from './offlineFiles';
 
 type Edges = { left: number; top: number; right: number; bottom: number };
 type Live = (ctx: CanvasRenderingContext2D, p: number) => void;
+/** x, y คือจุดกลางของสติกเกอร์เป็น px บนจอ วัดจากมุมการ์ด turn เป็นเรเดียน */
+type Pose = { x: number; y: number; size: number; turn: number };
 type Piece = {
   kind: Motion;
   from: number;
@@ -14,6 +16,7 @@ type Piece = {
   y: number;
   art?: HTMLCanvasElement;
   live?: Live; // วาดแทน art จนกว่าจะเล่นจบ
+  tilt?: (ctx: CanvasRenderingContext2D) => void; // หมุนและย่อขยายกลับให้เหมือนบนการ์ด
   children: Piece[];
 };
 
@@ -21,6 +24,7 @@ const WIDTH = 1080;
 const LENGTH = 6000; // ms
 const LANDED = 3400; // ms ทุกชิ้นต้องเข้าที่ก่อนเวลานี้
 const FRAME = 1000 / 30;
+const SHARPEST = 10; // เท่า เกินนี้ html2canvas ไม่ยอมถ่าย
 const SLACK = 12; // px บนจอ เผื่อเงาและหางตัวอักษรที่ล้นกล่อง
 const ARRIVE = 0.85; // เส้นทางลากถึงปลายที่สัดส่วนนี้ ที่เหลือเป็นเวลาของหมุดปลายทาง
 const TYPES = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm'];
@@ -125,7 +129,7 @@ async function capture(el: Element, card: HTMLElement, home: DOMRect, scale: num
     // มันโคลนทั้งหน้าใหม่ทุกชิ้น ตัดของที่ไม่เกี่ยวออกให้เร็วขึ้น: นอกการ์ด (การ์ดมีขนาดตายตัว) กับชิ้นอื่นที่ลอยอยู่
     ignoreElements: (other) =>
       card.contains(other)
-        ? other.hasAttribute('data-motion') && !other.contains(el) && getComputedStyle(other).position === 'absolute'
+        ? (other.hasAttribute('data-sticker') || (other.hasAttribute('data-motion') && getComputedStyle(other).position === 'absolute')) && !other.contains(el)
         : !other.contains(card) && !other.closest('head'),
     // ชิ้นที่ไม่ลอยต้องซ่อนแทนการตัดทิ้ง ไม่งั้นชิ้นข้าง ๆ เลื่อนมาแทนที่
     onclone: async (page, copy) => {
@@ -259,9 +263,31 @@ function drawRoute(el: Element, home: DOMRect, scale: number): Live | undefined 
   };
 }
 
-async function buildPiece(el: Element, kind: Motion, order: number, total: number, card: HTMLElement): Promise<Piece> {
+/**
+ * สำเนาการ์ดที่สติกเกอร์ทุกอันตั้งตรงขนาดปกติ ซ่อนอยู่ใต้การ์ดจริง
+ * ชิ้นที่อยู่ในกรอบที่ถูกหมุนหรือย่อ ทั้ง html2canvas และการวัดบนจอได้ตำแหน่งเพี้ยน จึงถ่ายแบบตรงแล้วค่อยเอียงตอนเล่น
+ */
+function straighten(card: HTMLElement) {
+  const flat = card.cloneNode(true) as HTMLElement;
+  flat.style.position = 'absolute';
+  card.before(flat);
+  const home = flat.getBoundingClientRect();
+  const real = card.querySelectorAll('[data-sticker]');
+  const poses = new Map<Element, Pose>();
+  flat.querySelectorAll<HTMLElement>('[data-sticker]').forEach((el, i) => {
+    const { a, b, e, f } = new DOMMatrix(getComputedStyle(real[i]).transform);
+    el.style.transform = `translate(${e}px, ${f}px)`; // หมุนรอบจุดกลาง จุดกลางจึงไม่ขยับ
+    const box = el.getBoundingClientRect();
+    poses.set(el, { x: box.left - home.left + box.width / 2, y: box.top - home.top + box.height / 2, size: Math.hypot(a, b), turn: Math.atan2(b, a) });
+  });
+  return { flat, poses };
+}
+
+async function buildPiece(el: Element, kind: Motion, order: number, total: number, card: HTMLElement, pose?: Pose): Promise<Piece> {
   const home = card.getBoundingClientRect();
-  const scale = WIDTH / home.width;
+  const full = WIDTH / home.width;
+  const wanted = full * (pose?.size ?? 1); // ถ่ายเท่าขนาดที่จะเห็นจริง ขยายแล้วยังคม
+  const scale = Math.min(SHARPEST, wanted);
   const shot = await capture(el, card, home, scale);
   let live: Live | undefined;
   if (kind === 'photo' && shot.art) live = zoomPhoto(el, home, scale, shot.x, shot.y, shot.art);
@@ -270,7 +296,17 @@ async function buildPiece(el: Element, kind: Motion, order: number, total: numbe
   if (!live && (kind === 'count' || kind === 'route')) kind = 'fade';
   const { from, takes } = PLAN[kind];
   const gap = Math.min(120, (LANDED - from - takes) / Math.max(1, total - 1));
-  return { ...shot, kind, live, from: from + order * gap, takes, children: [] };
+  // ลูกที่ซ้อนข้างในถูกวาดต่อจากแม่ จึงเอียงแค่ชิ้นนอกสุดของสติกเกอร์
+  const tilt =
+    pose && el.parentElement!.hasAttribute('data-sticker')
+      ? (ctx: CanvasRenderingContext2D) => {
+          ctx.translate(pose.x * full, pose.y * full);
+          ctx.rotate(pose.turn);
+          ctx.scale(wanted / scale, wanted / scale); // ส่วนที่ถ่ายได้ไม่ถึง
+          ctx.translate(-pose.x * scale, -pose.y * scale);
+        }
+      : undefined;
+  return { ...shot, kind, live, tilt, from: from + order * gap, takes, children: [] };
 }
 
 function paint(ctx: CanvasRenderingContext2D, piece: Piece, t: number) {
@@ -279,6 +315,7 @@ function paint(ctx: CanvasRenderingContext2D, piece: Piece, t: number) {
   const p = t >= from + takes ? 1 : Math.max(0, (t - from) / takes);
   const bottom = y + (art?.height ?? 0);
   ctx.save();
+  piece.tilt?.(ctx);
   // ลูกที่ซ้อนอยู่ข้างในขยับตามแม่ เมื่อเล่นจบไม่แปลงอะไรเลย ภาพสุดท้ายจึงเหมือนรูปนิ่ง
   if (p < 1) {
     if (kind === 'rise') ctx.translate(0, (ctx.canvas.height - y) * (1 - easeOut(p)));
@@ -301,13 +338,14 @@ function paint(ctx: CanvasRenderingContext2D, piece: Piece, t: number) {
 }
 
 /** เล่นการ์ดบน stage หกวินาทีแล้วอัดเป็นไฟล์วิดีโอ หน้าเว็บต้องเปิดอยู่จนจบ */
-export async function recordCard(card: HTMLElement, stage: HTMLCanvasElement, height: number): Promise<File> {
+export async function recordCard(shown: HTMLElement, stage: HTMLCanvasElement, height: number): Promise<File> {
   const type = videoType();
   if (!type) throw new Error('เบราว์เซอร์นี้ทำวิดีโอไม่ได้');
   // Chrome ใช้ 2-3 วินาทีเปิดตัวเข้ารหัสครั้งแรก และทิ้งภาพทุกเฟรมระหว่างนั้น ถามไว้ก่อนให้เปิดเสร็จระหว่างถ่ายชิ้นส่วน
   const warm = window.VideoEncoder?.isConfigSupported({ codec: 'avc1.42E028', width: WIDTH, height }).catch(() => {});
   await document.fonts.ready;
 
+  const { flat: card, poses } = straighten(shown);
   const tagged = [...card.querySelectorAll<HTMLElement>('[data-motion]')].filter((el) => el.getClientRects().length);
   const kinds = tagged.map((el) => el.dataset.motion as Motion);
   const pieces = new Map<Element, Piece>();
@@ -319,7 +357,7 @@ export async function recordCard(card: HTMLElement, stage: HTMLCanvasElement, he
     for (const [i, el] of tagged.entries()) {
       const same = kinds.filter((kind) => kind === kinds[i]).length;
       const order = kinds.slice(0, i).filter((kind) => kind === kinds[i]).length;
-      const piece = await buildPiece(el, kinds[i], order, same, card);
+      const piece = await buildPiece(el, kinds[i], order, same, card, poses.get(el.closest('[data-sticker]')!));
       pieces.set(el, piece);
       const parent = pieces.get(el.parentElement!.closest('[data-motion]')!) ?? root;
       // รอให้แม่เข้าที่ก่อน ไม่งั้นหมุดตกลงมาตอนที่แม่ยังจางหรือยังเลื่อนอยู่
@@ -367,6 +405,7 @@ export async function recordCard(card: HTMLElement, stage: HTMLCanvasElement, he
     if (!file.size) throw new Error('ได้ไฟล์วิดีโอว่างเปล่า');
     return file;
   } finally {
+    card.remove();
     document.removeEventListener('visibilitychange', onHide);
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     recorder?.stream.getTracks().forEach((track) => track.stop());

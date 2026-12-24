@@ -1,9 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { cleanTemp, type Show } from './cardDetails.ts';
+import { cleanTemp, readShow, type Show } from './cardDetails.ts';
+import { readLayout, readLibrary, type Change, type Layout, type Library } from './library.ts';
 import { DAY_MS, RECENT_DAYS } from './report.ts';
-import type { Stickers } from './StickerLayer';
+import { readStickers, type Sticker } from './stickers.ts';
 
 export type Photo = { uri: string; width: number; height: number };
+/** รูปที่ผู้ใช้เอามาเป็นสติกเกอร์ ใช้ได้กับทุกการ์ด */
+export type Cutout = Photo & { id: string };
 // x, y คือจุดบนรูป (0-1) ที่อยู่กลางกรอบ ตำแหน่งจึงคงเดิมเมื่อเปลี่ยนแบบการ์ด
 export type Framing = { x: number; y: number; zoom: number };
 
@@ -13,53 +16,60 @@ export type Design = {
   format: string;
   title: string;
   place: string;
-  stickers: Stickers;
+  stickers: Sticker[];
   show: Show;
   when: string;
   temp: string;
   framing: Framing;
+  mine: string; // id ของแบบของฉันที่ใส่อยู่ '' คือจัดเอง
+  kept: { [mine: string]: Layout }; // ที่จัดไว้กับแบบอื่น แตะกลับไปแล้วยังอยู่
 };
 
 const DESIGN = 'calico:card:';
 const TIDIED = 'calico:tidied'; // เวลาที่ล้างครั้งก่อน
+const LIBRARY = 'calico:library';
 const LONGEST = 2160; // พิกเซล การ์ดกว้าง 1080 จึงยังซูมได้โดยไม่แตก
 const SHORTEST = 1920; // ด้านสั้นยังเต็มความสูงสตอรี่ ไม่งั้นพาโนรามาเบลอ
 const MOST = 16_000_000; // พิกเซลทั้งรูป เกิน 4096x4096 แล้ว canvas ของ iOS ว่างเปล่า
 const PHOTO_WAIT = 5000; // ms ปกติราว 100
+const CUTOUT = 'cutout:'; // อยู่กล่องเดียวกับรูปบนการ์ด ซึ่งใช้เลขของรอบวิ่งเป็นชื่อ จึงไม่ต้องขึ้นรุ่นฐานข้อมูล
+const CUTOUT_SIZE = 640; // พิกเซลด้านยาว
 
 // ที่ลงเครื่องไม่สำเร็จ กดกลับแล้วเปิดใหม่ยังอยู่ จนกว่าจะปิดแอป
 const texts = new Map<string, string>();
 const photos = new Map<string, Photo>();
+const cutouts = new Map<string, Cutout>();
+let library: Library | null = null;
 
 const finite = (...values: unknown[]) => values.every(Number.isFinite);
 
 /** ค่าไหนเสีย หาย หรือใช้ไม่ได้แล้ว ใช้ของการ์ดเปล่าแทนเฉพาะค่านั้น */
-export function readDesign(text: string | null, blank: Design, templates: string[], formats: string[]): Design {
+export function readDesign(text: string | null, blank: Design, templates: string[], formats: string[], pets: string[]): Design {
   let old: any = null;
   try {
     old = JSON.parse(text ?? 'null');
   } catch {}
   const pick = <T,>(ok: boolean, value: T, or: T) => (ok ? value : or);
   const { framing, when } = old ?? {};
+  const template = old?.template === 'สติกเกอร์' ? 'จัดเอง' : old?.template; // ชื่อเดิมของแบบนี้
   return {
-    template: pick(templates.includes(old?.template), old?.template, blank.template),
+    template: pick(templates.includes(template), template, blank.template),
     format: pick(formats.includes(old?.format), old?.format, blank.format),
     title: pick(typeof old?.title === 'string', old?.title, blank.title),
     place: pick(typeof old?.place === 'string', old?.place, blank.place),
-    stickers: Object.fromEntries(
-      Object.entries(blank.stickers).map(([name, spot]) => {
-        const { on, x, y } = old?.stickers?.[name] ?? {};
-        const ok = typeof on === 'boolean' && finite(x, y) && Math.min(x, y) >= 0 && Math.max(x, y) <= 1;
-        return [name, ok ? { ...spot, on, x, y } : spot]; // ป้ายชื่อมาจากน้องที่เลือกอยู่ตอนนี้เสมอ
-      }),
-    ) as Stickers,
-    show: Object.fromEntries(
-      Object.entries(blank.show).map(([name, on]) => [name, pick(typeof old?.show?.[name] === 'boolean', old?.show?.[name], on)]),
-    ) as Show,
+    stickers: readStickers(old?.stickers, blank.stickers, pets),
+    show: readShow(old?.show, blank.show),
     when: pick(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when) && finite(Date.parse(when)), when, blank.when),
     temp: pick(typeof old?.temp === 'string', cleanTemp(String(old?.temp)), blank.temp),
     // x, y เลยขอบได้นิดหน่อยตอนลากสุดทาง หน้าการ์ดดันกลับเข้ามาเอง
     framing: finite(framing?.x, framing?.y) && framing.zoom >= 1 && framing.zoom <= 4 ? { x: framing.x, y: framing.y, zoom: framing.zoom } : blank.framing,
+    mine: pick(typeof old?.mine === 'string', old?.mine, blank.mine),
+    kept: Object.fromEntries(
+      Object.entries(old?.kept ?? {}).flatMap(([id, value]) => {
+        const layout = readLayout(value, pets);
+        return layout ? [[id, layout]] : [];
+      }),
+    ),
   };
 }
 
@@ -72,13 +82,38 @@ export async function saveDesign(id: string, design: Design) {
   texts.delete(id);
 }
 
-// งานของรูปทำทีละอย่างตามลำดับที่สั่ง ลบหรือเปิดใหม่ระหว่างที่ยังย่อรูปอยู่จึงไม่แซงกัน
-let last: Promise<unknown> = Promise.resolve();
-function inTurn<T>(work: () => Promise<T>) {
-  const mine = last.then(work);
-  last = mine.catch(() => {});
-  return mine;
+/** คิวที่ทำทีละอย่างตามลำดับที่สั่ง */
+function queue() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T,>(work: () => Promise<T>) => {
+    const mine = last.then(work);
+    last = mine.catch(() => {});
+    return mine;
+  };
 }
+
+const inTurn = queue(); // งานของรูป ลบหรือเปิดใหม่ระหว่างที่ยังย่อรูปอยู่จึงไม่แซงกัน
+const inTray = queue(); // งานของรูปสติกเกอร์ แยกคิวจะได้ไม่ต้องรอรูปบนการ์ด
+const inOrder = queue(); // งานของแบบกับดาว แยกคิวเพราะรูปอาจช้าหลายวินาที
+
+export async function loadLibrary(pets: string[]): Promise<Library> {
+  if (library) return library;
+  const text = await AsyncStorage.getItem(LIBRARY);
+  let old: unknown = null;
+  try {
+    old = JSON.parse(text ?? 'null');
+  } catch {}
+  return readLibrary(old, pets);
+}
+
+/** แก้จากของล่าสุดในเครื่องเสมอ เปิดแอปไว้สองแท็บจึงไม่เขียนทับแบบของกันและกัน */
+export const changeLibrary = (change: Change, pets: string[]) =>
+  inOrder(async () => {
+    const next = change(await loadLibrary(pets));
+    library = next;
+    await AsyncStorage.setItem(LIBRARY, JSON.stringify(next));
+    library = null;
+  });
 
 const answer = <T,>(request: IDBRequest<T>) =>
   new Promise<T>((done, fail) => {
@@ -152,22 +187,62 @@ export const savePhoto = (id: string, photo: Photo, back: string) =>
   });
 
 export const loadPhoto = (id: string) =>
-  inTime(
-    inTurn(async (): Promise<Photo | null> => {
-      const held = photos.get(id);
-      if (held) return held;
-      const bytes = await photoBox<ArrayBuffer | undefined>('readonly', (box) => box.get(id));
-      if (!bytes) return null;
-      const uri = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-      const { naturalWidth: width, naturalHeight: height } = await openImage(uri);
-      return { uri, width, height };
-    }),
-  );
+  inTurn(async (): Promise<Photo | null> => {
+    const held = photos.get(id);
+    if (held) return held;
+    const bytes = await photoBox<ArrayBuffer | undefined>('readonly', (box) => box.get(id));
+    if (!bytes) return null;
+    const uri = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    const { naturalWidth: width, naturalHeight: height } = await openImage(uri);
+    return { uri, width, height };
+  });
 
 /** เลิกใช้รูปนี้บนจอแล้ว คืนหน่วยความจำ เว้นแต่ยังไม่ได้ลงเครื่อง */
 export const dropPhoto = (id: string, photo: Photo) =>
   inTurn(async () => {
     if (photos.get(id) !== photo) URL.revokeObjectURL(photo.uri);
+  });
+
+/** ย่อรูปที่เลือกมาเป็นสติกเกอร์ PNG พื้นใสจึงยังใส และเป็น data: จึงวาดได้ตอนไม่มีเน็ต */
+export async function makeCutout(uri: string): Promise<Cutout> {
+  const image = await openImage(uri).finally(() => URL.revokeObjectURL(uri));
+  const { naturalWidth, naturalHeight } = image;
+  const scale = Math.min(1, CUTOUT_SIZE / Math.max(naturalWidth, naturalHeight));
+  const canvas = document.createElement('canvas');
+  const { width, height } = Object.assign(canvas, { width: Math.max(1, Math.round(naturalWidth * scale)), height: Math.max(1, Math.round(naturalHeight * scale)) });
+  const paint = canvas.getContext('2d')!;
+  paint.imageSmoothingQuality = 'high';
+  paint.drawImage(image, 0, 0, width, height);
+  return { id: CUTOUT + Date.now(), uri: canvas.toDataURL('image/png'), width, height };
+}
+
+export const isCutout = (v: any): v is Cutout =>
+  typeof v?.id === 'string' && v.id.startsWith(CUTOUT) && String(v.uri).startsWith('data:image/') && v.width > 0 && v.height > 0;
+
+export const saveCutout = (cutout: Cutout) =>
+  inTray(async () => {
+    cutouts.set(cutout.id, cutout);
+    await photoBox('readwrite', (box) => box.put(cutout, cutout.id));
+    cutouts.delete(cutout.id);
+  });
+
+/** มี trouble คือเปิดกล่องไม่ได้ ได้แค่รูปที่ยังไม่ลงเครื่อง ห้ามนับว่ารูปอื่นถูกเอาออกไปแล้ว */
+export const loadCutouts = () =>
+  inTray(async () => {
+    let trouble: unknown;
+    const saved = await photoBox<Cutout[]>('readonly', (box) => box.getAll(IDBKeyRange.bound(CUTOUT, `${CUTOUT}~`))).catch((error) => {
+      trouble = error;
+      return [];
+    });
+    // รูปที่ลงเครื่องช้าเกินเวลาอยู่ทั้งสองที่
+    const all = new Map([...saved.filter(isCutout), ...cutouts.values()].map((cutout) => [cutout.id, cutout]));
+    return { cutouts: [...all.values()], trouble };
+  });
+
+export const removeCutout = (id: string) =>
+  inTray(async () => {
+    cutouts.delete(id);
+    await photoBox('readwrite', (box) => box.delete(id));
   });
 
 export async function removeCard(id: string) {
@@ -192,7 +267,8 @@ export async function tidyCards(now = Date.now()) {
   const photoIds = await inTurn(() => photoBox('readonly', (box) => box.getAllKeys())).catch(() => []);
   let gone = 0;
   let trouble: unknown;
-  for (const id of new Set([...designs, ...photoIds.map(String)])) {
+  // รูปสติกเกอร์ไม่ใช่ของการ์ดใบไหน อยู่จนกว่าจะเอาออกจากถาดเอง
+  for (const id of new Set([...designs, ...photoIds.map(String).filter((key) => !key.startsWith(CUTOUT))])) {
     try {
       let old: any = null;
       try {
