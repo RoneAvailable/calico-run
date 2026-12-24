@@ -23,6 +23,7 @@ import { PetScreen } from './src/PetScreen';
 import { petSticker } from './src/petStickers';
 import { ReportScreen } from './src/ReportScreen';
 import { RunScreen } from './src/RunScreen';
+import { FACES } from './src/stickers';
 import {
   clearDraft,
   deleteRun,
@@ -86,7 +87,8 @@ function loadAhead() {
   keepFile(face.uri).then((uri) => {
     face.uri = uri; // ทุกหน้าอ่านจากตัวเดียวกันนี้
   });
-  petSticker(pet.id, 'normal').catch(() => {}); // อยู่บนการ์ดใบใหม่ทุกใบ
+  // หน้าปกติอยู่บนการ์ดใบใหม่ทุกใบ หน้าอื่นโผล่ตอนวิ่ง ซึ่งอาจไม่มีเน็ตแล้ว
+  for (const face of FACES) petSticker(pet.id, face).catch(() => {});
   loadLibrary(READY.map((p) => p.id))
     .then(({ mine }) => Promise.all(mine.flatMap(({ stickers }) => stickers.map((s) => s.kind === 'pet' && petSticker(s.pet, s.face)))))
     .catch(() => {}); // หน้าการ์ดบอกเองเมื่อน้องมาไม่ครบ
@@ -188,6 +190,8 @@ export default function App() {
     // ถ้าลบร่างไม่ได้ เปิดแอปครั้งหน้าจะเจอรอบเดิม กดจบซ้ำก็ทับ id เดิม ไม่เกิดรายการซ้ำ
     await clearDraft().catch(() => {});
     setRuns((all) => [run, ...all.filter((r) => r.id !== run.id)]);
+    // เก็บลงเครื่องแล้ว ค้างหน้าวิ่งไว้ให้เห็นน้องดีใจแวบหนึ่ง ลู่วิ่งได้เห็นไปแล้วตอนถามระยะ
+    if (!run.indoor) await new Promise((done) => setTimeout(done, 1000));
     setScreen({ name: 'card', run });
   }
 
