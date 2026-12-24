@@ -3,6 +3,7 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Sc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { COLUMN, useLayout } from './layout';
+import { MoodFace } from './MoodFace';
 import { mood, pet, sound } from './pets';
 import { axisTop, report, type Bar, type Report, type Span } from './report';
 import { clamp } from './stickers';
@@ -84,6 +85,7 @@ export function ReportScreen({ runs, onBack, onOpen }: { runs: Run[]; onBack(): 
               ? `${formatKm(bar.distance)} กม. · เวลา ${formatTime(bar.activeMs)} · ${bar.runs.length} รอบ`
               : `ไม่มีรอยเท้า ${pet.name}นอนอยู่ ${mood.rest}`}
           </Text>
+          {bar.runs.length === 0 && <MoodFace face="sleepy" style={styles.sleeper} />}
         </View>
         <Chart all={all} span={span} picked={bar} width={page} onPick={(next) => setPicked(next.start)} />
 
@@ -281,6 +283,7 @@ const styles = StyleSheet.create({
   statValue: { fontFamily: font.num, fontSize: 24, lineHeight: 30, color: color.soot },
   small: { fontFamily: font.text, fontSize: 14, lineHeight: 22, color: color.ash },
   picked: { marginTop: 16, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: color.padSoft },
+  sleeper: { position: 'absolute', right: 8, top: 4, width: 52, height: 52 },
   name: { fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
   chart: { marginTop: 8, marginBottom: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: 10, borderTopWidth: 1, borderTopColor: color.line },

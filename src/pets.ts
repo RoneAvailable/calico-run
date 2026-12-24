@@ -1,3 +1,5 @@
+import type { Face } from './stickers';
+
 // ตัวกลางของธีม: เพิ่มน้องหนึ่งตัวแก้ไฟล์นี้ไฟล์เดียว หน้าอื่นอ่านจาก pet กับ color เท่านั้น
 // หน้าแมววาดด้วย scripts/draw-pet-faces.mjs ส่วนรถด่วนกับน้องหมาวาดมือใน assets/pets · สติกเกอร์เจ็ดสีหน้าอยู่ใน assets/pets/moods
 
@@ -191,3 +193,7 @@ export const mood: Mood =
   pet.kind === 'dog'
     ? { hi: '🐶', love: '🦴', rest: '💤', shock: '😱', cry: '🥺', laugh: '😆', nose: '🐕', body: '🐕', face: '🐶' }
     : { hi: '😺', love: '😻', rest: '😽', shock: '🙀', cry: '😿', laugh: '😹', nose: '🐾', body: '🐈', face: '🐱' };
+
+/** สีหน้าตามอีโมจิในข้อความ หน้าน้องกับข้อความจึงพูดเรื่องเดียวกันเสมอ */
+export const faceIn = (text: string): Face | undefined =>
+  text.includes(mood.shock) ? 'shocked' : text.includes(mood.cry) ? 'sad' : text.includes(mood.love) ? 'love' : undefined;

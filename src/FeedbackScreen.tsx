@@ -10,8 +10,9 @@ import { COLUMN } from './layout';
 import { isFirstTrip, type Trip } from './journey';
 import { cutoutsOf, EMPTY, merge, MOST_MINE, type Library } from './library';
 import { clearLog, log, readLog, type Entry } from './log';
+import { MoodFace } from './MoodFace';
 import { freeRoom, holdRoom, loadFeedback, saveFeedback, type Feedback } from './store';
-import { mood, pet, READY, sound } from './pets';
+import { faceIn, mood, pet, READY, sound } from './pets';
 import { TEMPLATES } from './templates';
 import { color, font } from './theme';
 import type { Run } from './track';
@@ -98,7 +99,7 @@ export function FeedbackScreen({ text, onText, runs, trip, onRestore, onTrip, on
       await saveFeedback(list);
       setSent(list.slice(0, 50));
     } catch {
-      setNote('ส่งแล้ว แต่เก็บสำเนาไว้ในเครื่องไม่ได้');
+      setNote(`ส่งแล้ว แต่เก็บสำเนาไว้ในเครื่องไม่ได้ ${mood.cry}`);
     }
   }
 
@@ -156,9 +157,12 @@ export function FeedbackScreen({ text, onText, runs, trip, onRestore, onTrip, on
         <Text style={styles.sendText}>ส่งความคิดเห็น 💌</Text>
       </Pressable>
       {note !== '' && (
-        <Text style={styles.note} accessibilityLiveRegion="polite">
-          {note}
-        </Text>
+        <View style={[styles.said, styles.middle]}>
+          <MoodFace face={faceIn(note)} style={styles.face} />
+          <Text style={styles.note} accessibilityLiveRegion="polite">
+            {note}
+          </Text>
+        </View>
       )}
 
       {Platform.OS === 'web' && <Backup runs={runs} trip={trip} onRestore={onRestore} onTrip={onTrip} />}
@@ -350,9 +354,12 @@ function Backup({ runs, trip, onRestore, onTrip }: { runs: Run[]; trip: Trip; on
         }}
       />
       {note !== '' && (
-        <Text style={styles.strong} accessibilityLiveRegion="polite">
-          {note}
-        </Text>
+        <View style={styles.said}>
+          <MoodFace face={faceIn(note)} style={styles.face} />
+          <Text style={[styles.strong, styles.shrink]} accessibilityLiveRegion="polite">
+            {note}
+          </Text>
+        </View>
       )}
     </View>
   );
@@ -415,7 +422,11 @@ const styles = StyleSheet.create({
   },
   sendText: { fontFamily: font.textBold, fontSize: 22, lineHeight: 34, color: color.soot },
   dim: { opacity: 0.5 },
-  note: { marginTop: 8, textAlign: 'center', fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
+  said: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  middle: { marginTop: 8, justifyContent: 'center' },
+  face: { width: 72, height: 72 },
+  shrink: { flexShrink: 1 },
+  note: { flexShrink: 1, textAlign: 'center', fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
   section: {
     flexDirection: 'row',
     alignItems: 'center',

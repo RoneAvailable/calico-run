@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // pets.ts เรียก require ของ Metro เพื่อเอาภาพ ใน node ไม่มี จึงใส่ตัวแทน
 (globalThis as any).require = () => 1;
-const { EVERYONE, PETS, READY, petOfDay, pickPet } = await import('./pets.ts');
+const { EVERYONE, faceIn, mood, PETS, READY, petOfDay, pickPet } = await import('./pets.ts');
 const { FACES } = await import('./stickers.ts');
 
 const light = (hex: string) => {
@@ -34,6 +34,15 @@ test('id ไม่ซ้ำ และน้องที่ยังไม่ม�
 
 test('น้องที่เลือกได้มีสติกเกอร์ครบทุกสีหน้า', () => {
   for (const { id } of READY) for (const face of FACES) assert.ok(existsSync(new URL(`../assets/pets/moods/${id}-${face}.png`, import.meta.url)), `${id}-${face}`);
+});
+
+test('หน้าน้องตามอีโมจิในข้อความ เรื่องที่พลาดมาก่อนเรื่องดี', () => {
+  assert.equal(faceIn(`${mood.shock} สัญญาณ GPS หาย`), 'shocked');
+  assert.equal(faceIn(`ส่งไม่สำเร็จ ${mood.cry} ลองอีกครั้งนะ`), 'sad');
+  assert.equal(faceIn(`ส่งแล้ว ขอบคุณนะ ${mood.love}`), 'love');
+  assert.equal(faceIn(`กู้กลับมาแล้ว 3 รอบ ${mood.love} · ${mood.cry} แบบของฉันกู้ได้ไม่ครบ`), 'sad');
+  assert.equal(faceIn(`GPS พร้อมแล้ว ${mood.hi}`), undefined);
+  assert.equal(faceIn(''), undefined);
 });
 
 test('ธีมทุกตัวสลับวันละตัวตามเวลาเครื่อง และวนครบ', () => {

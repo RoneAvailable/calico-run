@@ -16,10 +16,12 @@ import { Button } from './Button';
 import { DistanceQuestion } from './DistanceQuestion';
 import { COLUMN, useLayout } from './layout';
 import { log } from './log';
+import { MoodSpot } from './MoodFace';
 import { Patch } from './Patches';
 import { loadTreadmill, saveDraft, saveTreadmill, type Draft, type Treadmill } from './store';
-import { mood, pet, sound } from './pets';
+import { faceIn, mood, pet, sound } from './pets';
 import { learnStepLength, STEP_LENGTH } from './steps';
+import type { Face } from './stickers';
 import { color, font } from './theme';
 import {
   addFix,
@@ -58,7 +60,7 @@ export function RunScreen({
   onExit,
 }: {
   draft: Draft | null;
-  onFinish(run: Run): void;
+  onFinish(run: Run): Promise<void>;
   onExit(): void;
 }) {
   const { width, height, wide, short } = useLayout();
@@ -79,7 +81,7 @@ export function RunScreen({
   const [blocked, setBlocked] = useState(false);
   const [gps, setGps] = useState<{ accuracy: number | null; usable: boolean } | null>(null);
   const [now, setNow] = useState(Date.now);
-  const [notice, setNotice] = useState<'empty' | 'discard' | 'distance' | null>(null);
+  const [notice, setNotice] = useState<'empty' | 'discard' | 'distance' | 'done' | null>(null);
   const [cadence, setCadence] = useState(0);
   const sensor = useStepSensor((beat) => {
     const t = Date.now();
@@ -238,7 +240,9 @@ export function RunScreen({
       return;
     }
     const { distance, lostMs, points } = track;
-    onFinish({ id: String(startedAt), startedAt, distance, activeMs, lostMs, points });
+    setNotice('done');
+    // ยังอยู่หน้านี้แปลว่าเก็บไม่ลง ปุ่มต้องกลับมาให้กดจบใหม่
+    onFinish({ id: String(startedAt), startedAt, distance, activeMs, lostMs, points }).then(() => setNotice(null));
   }
 
   function finishIndoor(meters: number) {
@@ -260,6 +264,9 @@ export function RunScreen({
   const lostMs = session?.track.lostMs ?? 0;
   const activeMs = session ? elapsed(session, now) : 0;
   const km = Math.floor(distance / 1000);
+  // รอบที่กู้กลับมาเริ่มจากกิโลที่ค้างไว้ จึงไม่ดีใจซ้ำ
+  const [cheer, setCheer] = useState({ km, until: 0 });
+  if (km !== cheer.km) setCheer({ km, until: now + 5000 });
   const kmText = formatKm(distance);
   const steps = Math.round(session?.steps ?? 0);
   const stepping = running && cadence > 0 && now - session.track.seenAt < 3000;
@@ -280,13 +287,14 @@ export function RunScreen({
   const statSize = Math.min(44, (room - 48) / (0.46 * letters));
 
   let status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose}`;
-  if (indoor === undefined) status = '';
+  if (notice === 'done') status = `ถึงแล้ว เก่งมาก${sound} ${mood.hi}`;
+  else if (indoor === undefined) status = '';
   else if (indoor && !running) status = session ? '' : `ถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้ ${mood.hi}\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`;
   else if (indoor && sensor.state === 'blocked')
     status = `${mood.shock} ยังไม่ได้อนุญาต เลยนับก้าวไม่ได้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ\nอยากให้นับก้าว ปิดแอปแล้วเปิดใหม่`;
   else if (indoor && sensor.state === 'missing')
     status = `${mood.shock} เครื่องยังไม่ส่งแรงสั่นมาให้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ${sound}`;
-  else if (indoor) status = silent ? `${mood.nose} ไม่ได้ยินก้าวเลย วางบนลู่แล้วนับไม่ได้\nถือไว้หรือใส่กระเป๋าติดตัวนะ${sound}` : '';
+  else if (indoor) status = silent ? `${mood.shock} ไม่ได้ยินก้าวเลย วางบนลู่แล้วนับไม่ได้\nถือไว้หรือใส่กระเป๋าติดตัวนะ${sound}` : '';
   else if (denied && Platform.OS === 'web')
     status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เปิดที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari แล้วกดโหลดใหม่`;
   else if (denied) status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ${sound}`;
@@ -294,10 +302,12 @@ export function RunScreen({
   else if (running) status = silent ? `${mood.shock} สัญญาณ GPS หาย ตอนนี้ยังไม่นับระยะ` : '';
   // เว็บไม่บอกว่าปิดตำแหน่งแบบแม่นยำไว้ แต่ค่าที่ได้จะคลาดเป็นกิโล
   else if (permission?.ios?.accuracy === 'reduced' || (gps?.accuracy ?? 0) > 1000)
-    status = `แอปเห็นแค่ตำแหน่งคร่าว ๆ จะไม่นับระยะ ช่วยเปิดตำแหน่งที่ตั้งจริงในการตั้งค่านะ${sound}`;
+    status = `${mood.shock} เห็นแค่ตำแหน่งคร่าว ๆ จะไม่นับระยะ ช่วยเปิดตำแหน่งที่ตั้งจริงในการตั้งค่านะ${sound}`;
   else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร ออกตัวได้เลย${sound} ${mood.hi}`;
   else if (gps?.accuracy && gps.accuracy > 0)
     status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose} ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
+  const face: Face | undefined =
+    faceIn(status) ?? (notice === 'done' || (running && now < cheer.until) ? 'happy' : session && !running ? 'sleepy' : undefined);
   const unfinished =
     draft && session?.track === draft.track
       ? `😴 รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} หยุดนับอยู่`
@@ -344,13 +354,13 @@ export function RunScreen({
             <Stat key={label} value={values[i]} size={statSize} label={label} />
           ))}
         </View>
-        {!short && <Smudges km={km} band={1} />}
+        {!short && <Smudges km={km} band={1} face={face} />}
       </ScrollView>
 
       <View style={short ? styles.beside : styles.controls}>
         {short ? (
           <>
-            <Smudges km={km} />
+            <Smudges km={km} face={face} />
             <ScrollView style={styles.notes} alwaysBounceVertical={false}>
               {notes !== '' && <Text style={[styles.status, styles.statusShort]}>{notes}</Text>}
               {keepOn}
@@ -372,7 +382,7 @@ export function RunScreen({
               )}
             </>
           )}
-          {session && !running && notice !== 'discard' && (
+          {session && !running && notice !== 'discard' && notice !== 'done' && (
             <>
               <Button
                 label="ทิ้งรอบนี้"
@@ -393,7 +403,7 @@ export function RunScreen({
           )}
         </View>
         <View style={[styles.bottom, short && styles.bottomShort]}>
-          {running ? (
+          {notice === 'done' ? null : running ? (
             <Button label="พัก" emoji={mood.rest} onPress={pause} />
           ) : notice === 'discard' ? (
             <Button label="เก็บไว้" emoji={mood.love} onPress={() => setNotice(null)} />
@@ -438,7 +448,7 @@ function Place({ label, emoji, selected, onPress }: { label: string; emoji: stri
 }
 
 /** แถบรอยเปรอะ แนวตั้งแบ่งครึ่งไว้เหนือและใต้ตัวเลข แนวนอนรวมเป็นแถบเดียวเหนือปุ่ม ในแถบไม่มีตัวหนังสือ รอยจึงไม่มีทางไปอยู่หลังข้อความ */
-const Smudges = memo(function Smudges({ km, band }: { km: number; band?: 0 | 1 }) {
+const Smudges = memo(function Smudges({ km, band, face }: { km: number; band?: 0 | 1; face?: Face }) {
   const [{ width, height }, setBox] = useState({ width: 0, height: 0 });
   const big = Math.min(height, 170);
   const small = big * 0.55;
@@ -463,6 +473,7 @@ const Smudges = memo(function Smudges({ km, band }: { km: number; band?: 0 | 1 }
             </View>
           );
         })}
+      <MoodSpot face={face} />
     </View>
   );
 });

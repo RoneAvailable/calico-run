@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { COLUMN, useLayout } from './layout';
+import { MoodSpot } from './MoodFace';
 import { mood, sound } from './pets';
 import { readKm } from './steps';
 import { color, font } from './theme';
@@ -57,11 +58,16 @@ export function DistanceQuestion({ meters, steps, onSave, onBack }: { meters: nu
           {text.trim() !== '' && answer === null ? `พิมพ์เป็นตัวเลขตั้งแต่ 0.05 ถึง 100 นะ เช่น 5.2 ${mood.laugh}` : ''}
         </Text>
       </View>
-      <View style={[styles.buttons, short && styles.half]}>
-        <View style={styles.save}>
-          <Button label="บันทึก" emoji="🏁" onPress={save} disabled={answer === null} />
+      <View style={[styles.rest, short && styles.half]}>
+        <View style={styles.buttons}>
+          <View style={styles.save}>
+            <Button label="บันทึก" emoji="🏁" onPress={save} disabled={answer === null} />
+          </View>
+          <Button label="ยังไม่จบ กลับไปก่อน" emoji={mood.rest} kind="soft" onPress={onBack} />
         </View>
-        <Button label="ยังไม่จบ กลับไปก่อน" emoji={mood.rest} kind="soft" onPress={onBack} />
+        <View style={styles.spot}>
+          <MoodSpot face="happy" />
+        </View>
       </View>
     </ScrollView>
   );
@@ -70,7 +76,7 @@ export function DistanceQuestion({ meters, steps, onSave, onBack }: { meters: nu
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
   // ชิดบนไว้ คีย์บอร์ดขึ้นมาแล้วยังเห็นทั้งช่องและปุ่ม
-  content: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', gap: 12 },
+  content: { flexGrow: 1, width: '100%', maxWidth: COLUMN, alignSelf: 'center', gap: 12 },
   beside: { maxWidth: COLUMN * 1.5, flexDirection: 'row', alignItems: 'flex-start', gap: 24 },
   half: { flex: 1 },
   title: { fontFamily: font.textBold, fontSize: 28, lineHeight: 44, color: color.soot },
@@ -90,6 +96,8 @@ const styles = StyleSheet.create({
   },
   unit: { fontFamily: font.textBold, fontSize: 22, lineHeight: 34, color: color.soot },
   hint: { minHeight: 26, marginTop: 4, fontFamily: font.textMed, fontSize: 15, lineHeight: 26, color: color.soot },
+  rest: { flexGrow: 1, alignSelf: 'stretch' },
   buttons: { gap: 12 },
+  spot: { flexGrow: 1 },
   save: { height: 76, flexDirection: 'row' },
 });

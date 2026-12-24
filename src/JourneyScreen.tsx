@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
 import { isFirstTrip, kmLeft, progress, totalOf, tripMeters, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
+import { MoodFace } from './MoodFace';
 import { Patch } from './Patches';
 import { mood, pet, sound } from './pets';
 import { placeName, route } from './railway';
@@ -145,7 +146,7 @@ export function JourneyScreen({ runs, trip, onTrip, unlocks }: Props) {
           accessibilityLabel={`ขบวนรถด่วนถึง${at.name}แล้ว`}
           style={{ position: 'absolute', left: RAIL - TRAIN / 2, top: train - TRAIN / 2 }}
         >
-          <Train />
+          <Train arrived={!next} />
         </View>
       </ScrollView>
     </View>
@@ -163,7 +164,7 @@ function Track({ from, to, rail, sleeper }: { from: number; to: number; rail: st
 }
 
 /** หน้าหัวรถจักร วิ่งเข้าหาคนดู */
-function Train() {
+function Train({ arrived }: { arrived: boolean }) {
   return (
     <>
       <Svg width={TRAIN} height={TRAIN} viewBox="0 0 104 104">
@@ -177,6 +178,8 @@ function Train() {
         <Path d="M4 89H100L92 102H12Z" fill={color.soot} />
       </Svg>
       <Image source={pet.face!} style={styles.cat} accessible={false} />
+      {/* ภาพสองชุดวางหัวตรงกัน จึงทับหน้าเดิมสนิท และภาพนี้ไม่มาก็ยังมีคนขับ */}
+      {arrived && <MoodFace face="love" style={styles.cat} />}
     </>
   );
 }
