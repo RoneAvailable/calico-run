@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "รถด่วน",
+    "slug": "calico-run",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "web"],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "experiments": { "baseUrl": "/calico-run" },
+    "plugins": [
+      "expo-sharing",
+      "expo-font",
+      ["expo-location", { "locationWhenInUsePermission": "ใช้ตำแหน่งเพื่อวัดระยะและวาดเส้นทางวิ่ง" }],
+      ["expo-image-picker", { "photosPermission": "เลือกรูปมาใส่การ์ดวิ่ง", "cameraPermission": "ถ่ายรูปมาใส่การ์ดวิ่ง", "microphonePermission": false }],
+      ["expo-media-library", { "savePhotosPermission": "บันทึกการ์ดวิ่งลงในรูปภาพ" }]
+    ]
+  }
+}
