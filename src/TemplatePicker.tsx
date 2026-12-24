@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cardDetails, type Show } from './cardDetails';
 import type { Cutout } from './cardStore';
 import { Chip, Chips } from './Chips';
-import { isFirstTrip, kmLeft, STATIONS, type Trip } from './journey';
+import { kmLeft, STATIONS } from './journey';
 import { COLUMN, useLayout } from './layout';
 import {
   ALL,
@@ -111,14 +111,18 @@ type Props = {
   onAdd(name: string): void;
   onUpdate(): void;
   onRemove(): void;
+  onReset(): void;
+  onUndo(): void;
   onSend(text: string): void;
   tell(note: { text: string }): void;
   changed: boolean; // ขยับอะไรไปจากแบบของฉันที่ใส่อยู่
+  moved: boolean; // ชิ้นบนการ์ดไม่เหมือนแบบเดิม
+  undoable: boolean; // กลับเป็นแบบเดิมไปแล้ว ที่จัดไว้ยังเอาคืนได้
   blank: boolean; // การ์ดที่ยังไม่เคยแต่ง
-  total: number; // เมตรที่วิ่งมาทั้งหมด
+  total: number; // เมตรที่เคยวิ่งมาทั้งหมด รวมรอบที่ลบแล้ว
   before: number; // ก่อนรอบนี้
+  onRoute: boolean; // ระยะนี้ตรงกับที่ขบวนรถอยู่ จึงบอกเป็นสถานีได้
   run: Run;
-  trip: Trip;
   when: string;
   show: Show;
   temp: string;
@@ -127,7 +131,7 @@ type Props = {
 };
 
 /** เลือกแบบการ์ด ให้ดาว และจัดการแบบของฉัน */
-export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd, onUpdate, onRemove, onSend, tell, changed, blank, total, before, run, trip, when, show, temp, uri, cutouts }: Props) {
+export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd, onUpdate, onRemove, onReset, onUndo, onSend, tell, changed, moved, undoable, blank, total, before, onRoute, run, when, show, temp, uri, cutouts }: Props) {
   const has = (name: string) => inGroup(items, name, library).some(({ key }) => key === chosen.key);
   // การ์ดที่แต่งไว้แล้วต้องเห็นแบบที่ใช้อยู่ ส่วนการ์ดใหม่เปิดที่ชิปเดิมที่เคยแตะ
   const [wanted, setWanted] = useState(blank || has(library.group) ? library.group : ALL);
@@ -145,12 +149,12 @@ export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd
   const left = ({ template }: Item) => Math.max(0, (template.unlockAt ?? 0) * 1000 - total);
   const lockText = (item: Item) => {
     // ของที่ปลดล็อกรออยู่ตามสถานีเฉพาะเส้นแรก เส้นอื่นบอกแค่ระยะรวม
-    const station = isFirstTrip(trip) && STATIONS.find(({ km }) => km === item.template.unlockAt);
+    const station = onRoute && STATIONS.find(({ km }) => km === item.template.unlockAt);
     return station
       ? `🔒 แบบ${item.name}รออยู่ที่สถานี${station.name} วิ่งอีก ${kmLeft(left(item))} กม. ก็ถึงแล้ว${sound}`
       : `🔒 แบบ${item.name}ยังล็อกอยู่ วิ่งอีก ${kmLeft(left(item))} กม. ก็ได้แล้ว${sound}`;
   };
-  const pick = useCallback((item: Item) => (left(item) ? tell({ text: lockText(item) }) : onChoose(item)), [onChoose, total, trip]);
+  const pick = useCallback((item: Item) => (left(item) ? tell({ text: lockText(item) }) : onChoose(item)), [onChoose, total, onRoute]);
 
   const thumb = (item: Item, onSelect: (item: Item) => void, width?: number) => {
     const at = (item.template.unlockAt ?? 0) * 1000;
@@ -201,11 +205,15 @@ export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd
         rating={library.ratings[chosen.key]}
         inSight={has(group)}
         changed={changed}
+        moved={moved}
+        undoable={undoable}
         change={change}
         tell={tell}
         onAdd={onAdd}
         onUpdate={onUpdate}
         onRemove={onRemove}
+        onReset={onReset}
+        onUndo={onUndo}
       />
       {open && (
         <Everything items={items} library={library} lockText={(item) => (left(item) ? lockText(item) : '')} thumb={thumb} onChoose={onChoose} onSend={onSend} onClose={() => setOpen(false)} />
@@ -270,12 +278,12 @@ function Rate({ item, rating, change, tell }: { item: Item; rating?: Rating } & 
 }
 
 /** ปุ่มของแบบที่ใส่อยู่ พับดาวกับช่องชื่อไว้ แถวแบบจะได้อยู่ใกล้การ์ด */
-function Actions({ item, items, rating, inSight, changed, change, tell, onAdd, onUpdate, onRemove }: {
+function Actions({ item, items, rating, inSight, changed, moved, undoable, change, tell, onAdd, onUpdate, onRemove, onReset, onUndo }: {
   item: Item;
   rating?: Rating;
   inSight: boolean; // แบบที่ใส่อยู่อยู่ในหมวดที่กำลังดู ไม่งั้นจะดูเหมือนให้ดาวแบบอื่น
-} & Pick<Props, 'items' | 'changed' | 'change' | 'tell' | 'onAdd' | 'onUpdate' | 'onRemove'>) {
-  const [ask, setAsk] = useState<'stars' | 'new' | 'rename' | 'remove' | null>(null);
+} & Pick<Props, 'items' | 'changed' | 'moved' | 'undoable' | 'change' | 'tell' | 'onAdd' | 'onUpdate' | 'onRemove' | 'onReset' | 'onUndo'>) {
+  const [ask, setAsk] = useState<'stars' | 'new' | 'rename' | 'remove' | 'update' | null>(null);
   const [name, setName] = useState('');
   const [problem, setProblem] = useState('');
   const start = (what: 'new' | 'rename') => {
@@ -295,13 +303,24 @@ function Actions({ item, items, rating, inSight, changed, change, tell, onAdd, o
       () => tell({ text: CANNOT_KEEP }),
     );
   }
-  if (ask === 'remove') {
+  if (ask === 'remove' || ask === 'update') {
+    const [question, yes, go] =
+      ask === 'remove'
+        ? ([`ลบแบบ "${item.name}" เลยไหม${sound} ดาวกับโน้ตของแบบนี้จะหายไปด้วย ส่วนการ์ดที่ทำไว้แล้วยังเหมือนเดิม`, 'ลบเลย 🗑️', onRemove] as const)
+        : ([`บันทึกทับแบบ "${item.name}" เลยไหม${sound} หน้าตาเดิมของแบบนี้จะหายไป`, 'บันทึกทับ 💾', onUpdate] as const);
     return (
       <View style={styles.group}>
-        <Text style={[styles.small, styles.inset, { color: color.soot }]}>ลบแบบ "{item.name}" เลยไหม{sound} ดาวกับโน้ตของแบบนี้จะหายไปด้วย ส่วนการ์ดที่ทำไว้แล้วยังเหมือนเดิม</Text>
+        <Text style={[styles.small, styles.inset, { color: color.soot }]}>{question}</Text>
         <Chips>
           <Chip label="เก็บไว้ 🐾" selected={false} onPress={() => setAsk(null)} />
-          <Chip label="ลบเลย 🗑️" selected={false} onPress={onRemove} />
+          <Chip
+            label={yes}
+            selected={false}
+            onPress={() => {
+              setAsk(null);
+              go();
+            }}
+          />
         </Chips>
       </View>
     );
@@ -341,7 +360,10 @@ function Actions({ item, items, rating, inSight, changed, change, tell, onAdd, o
   return (
     <>
       <Chips>
-        {item.mine && changed && <Chip label="อัปเดตแบบนี้ ✨" selected={false} onPress={onUpdate} />}
+        {/* อยู่หน้าสุดเสมอ ชิปอื่นหายไปตอนกลับเป็นแบบเดิม ที่เดิมใต้นิ้วจึงยังเป็นปุ่มเอาคืน */}
+        {undoable && <Chip label="เอาที่จัดไว้คืน" selected={false} onPress={onUndo} />}
+        {moved && <Chip label="กลับเป็นแบบเดิม ↩️" selected={false} onPress={onReset} />}
+        {item.mine && changed && <Chip label="บันทึกทับแบบนี้ 💾" selected={false} onPress={() => setAsk('update')} />}
         {inSight && <Chip label={`ให้ดาวแบบ${item.name} ⭐`} selected={starring} onPress={() => setAsk(starring ? null : 'stars')} />}
         {item.template.stickers && <Chip label="เก็บเป็นแบบของฉัน 💾" selected={false} onPress={() => start('new')} />}
         {item.mine && <Chip label="เปลี่ยนชื่อ ✏️" selected={false} onPress={() => start('rename')} />}

@@ -44,14 +44,15 @@ type Session = Draft & { resumedAt: number | null };
 
 const SIDE = 264; // ช่องข้อความกับปุ่ม ตอนวางจอแนวนอน
 const UNIT = 34; // บรรทัดคำว่ากิโลเมตร
+const MINUTE = 60_000;
+const WHERE = 'การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari';
 
 const elapsed = (s: Session, now: number) =>
   s.activeMs + (s.resumedAt === null ? 0 : Math.max(0, now - s.resumedAt));
 
 function keepDraft(s: Session) {
-  // เก็บร่างไม่ได้ก็ยังวิ่งต่อได้ รอบถัดไปลองใหม่เอง และตอนจบยังบันทึกจากในหน้านี้
   const { startedAt, track, indoor, steps } = s;
-  saveDraft({ startedAt, activeMs: elapsed(s, Date.now()), track, indoor, steps }).catch(() => {});
+  return saveDraft({ startedAt, activeMs: elapsed(s, Date.now()), track, indoor, steps });
 }
 
 export function RunScreen({
@@ -68,6 +69,7 @@ export function RunScreen({
   const insets = useSafeAreaInsets();
   const [session, setSession] = useState<Session | null>(draft && { ...draft, resumedAt: null });
   const [treadmill, setTreadmill] = useState<Treadmill | null>(null);
+  const [chosen, setChosen] = useState(false); // แตะเลือกที่วิ่งเองแล้ว ไม่ใช่ค่าที่จำมาจากครั้งก่อน
   // undefined คือยังอ่านไม่เสร็จว่าครั้งก่อนเลือกอะไร ห้ามถามตำแหน่งก่อนรู้
   const indoor = session ? session.indoor === true : treadmill?.indoor;
   const outdoor = indoor === false;
@@ -82,6 +84,7 @@ export function RunScreen({
   const [gps, setGps] = useState<{ accuracy: number | null; usable: boolean } | null>(null);
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<'empty' | 'discard' | 'distance' | 'done' | null>(null);
+  const [unkept, setUnkept] = useState(false); // ร่างครั้งล่าสุดลงเครื่องไม่ได้
   const [cadence, setCadence] = useState(0);
   const sensor = useStepSensor((beat) => {
     const t = Date.now();
@@ -106,6 +109,10 @@ export function RunScreen({
     if (denied) log('ไม่ได้รับอนุญาตตำแหน่ง');
   }, [denied]);
 
+  useEffect(() => {
+    if (unkept) log('เก็บร่างระหว่างวิ่งไม่ได้');
+  }, [unkept]);
+
   // null คือไม่ได้กำลังวิ่ง จดเฉพาะตอนสถานะเปลี่ยน
   const silent = session && running ? now - session.track.seenAt > LOST_AFTER_MS : null;
   const wasSilent = useRef(false);
@@ -120,6 +127,7 @@ export function RunScreen({
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       if (outdoor) askPermission();
+      setNow(Date.now()); // ตอนพักนาฬิกาหยุด กลับมาอีกทีอาจข้ามวันแล้ว
       setWatchRound((n) => n + 1);
     });
     return () => sub.remove();
@@ -182,7 +190,8 @@ export function RunScreen({
 
   useEffect(() => {
     const keep = () => {
-      if (latest.current) keepDraft(latest.current);
+      // เก็บร่างไม่ได้ก็ยังวิ่งต่อได้ รอบถัดไปลองใหม่เอง และตอนจบยังบันทึกจากในหน้านี้
+      if (latest.current) keepDraft(latest.current).then(() => setUnkept(false), () => setUnkept(true));
     };
     keep(); // running เปลี่ยนตอนเริ่ม พัก และวิ่งต่อ
     if (!running) return;
@@ -200,6 +209,7 @@ export function RunScreen({
 
   function choose(next: boolean) {
     const choice = { ...treadmill, indoor: next };
+    setChosen(true);
     setTreadmill(choice);
     setGps(null);
     saveTreadmill(choice).catch(() => {}); // จำไม่ได้ก็แค่ต้องเลือกใหม่รอบหน้า
@@ -286,39 +296,51 @@ export function RunScreen({
   const letters = indoor ? values[0].length + values[1].length + 3 : values.join('').length;
   const statSize = Math.min(44, (room - 48) / (0.46 * letters));
 
+  const paused = session !== null && !running;
+  // หายไปหลายชั่วโมงแล้วกลับมา มักจะมาวิ่งรอบใหม่ แต่ปุ่มใหญ่จะนับต่อเข้ารอบเก่า
+  const stale = paused && now - session.track.seenAt > 180 * MINUTE;
+  // เว็บไม่บอกว่าปิดตำแหน่งแบบแม่นยำไว้ แต่ค่าที่ได้จะคลาดเป็นกิโล
+  const coarse = outdoor && (permission?.ios?.accuracy === 'reduced' || (gps?.accuracy ?? 0) > 1000);
   let status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose}`;
   if (notice === 'done') status = `ถึงแล้ว เก่งมาก${sound} ${mood.hi}`;
-  else if (indoor === undefined) status = '';
-  else if (indoor && !running) status = session ? '' : `ถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้ ${mood.hi}\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`;
+  else if (indoor === undefined || notice === 'discard') status = '';
+  else if (denied && Platform.OS === 'web') status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เปิดที่ ${WHERE} แล้วกดโหลดใหม่`;
+  else if (denied) status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ${sound}`;
+  else if (notice === 'empty')
+    // มีสัญญาณตลอดแต่ไม่ได้ขยับ ไม่ใช่ความผิดของ GPS
+    status =
+      activeMs > MINUTE && (lostMs > 0 || !session?.track.points.length)
+        ? `${mood.cry} ยังไม่ได้ระยะเลย เพราะ GPS หาตำแหน่งไม่เจอ รอบนี้จึงเก็บไม่ได้ จะวิ่งต่อหรือทิ้งก็ได้`
+        : `ยังไม่ได้ออกก้าวเลย ${mood.laugh} จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้`;
+  else if (stale) status = `จะวิ่งรอบใหม่ แตะ "จบการวิ่ง" เก็บรอบเก่าก่อนนะ${sound}`;
+  else if (coarse && (!running || silent))
+    status = `${mood.shock} เห็นแค่ตำแหน่งคร่าว ๆ เลยไม่นับระยะ เปิด "ตำแหน่งที่ตั้งจริง" ที่ ${Platform.OS === 'web' ? WHERE : 'การตั้งค่า'}`;
+  else if (paused) status = `พักอยู่ ยังไม่นับ แตะ "วิ่งต่อ" ก่อนออกตัวนะ${sound}`;
+  else if (indoor && !running)
+    status = `${chosen ? '' : `ครั้งก่อนวิ่งบนลู่ ถ้าวันนี้วิ่งข้างนอก แตะ "วิ่งข้างนอก" ก่อนนะ${sound}\n`}แตะ "เริ่มวิ่ง" แล้วถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้ ${mood.hi}\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`;
   else if (indoor && sensor.state === 'blocked')
     status = `${mood.shock} ยังไม่ได้อนุญาต เลยนับก้าวไม่ได้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ\nอยากให้นับก้าว ปิดแอปแล้วเปิดใหม่`;
   else if (indoor && sensor.state === 'missing')
     status = `${mood.shock} เครื่องยังไม่ส่งแรงสั่นมาให้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ${sound}`;
   else if (indoor) status = silent ? `${mood.shock} ไม่ได้ยินก้าวเลย วางบนลู่แล้วนับไม่ได้\nถือไว้หรือใส่กระเป๋าติดตัวนะ${sound}` : '';
-  else if (denied && Platform.OS === 'web')
-    status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เปิดที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari แล้วกดโหลดใหม่`;
-  else if (denied) status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ${sound}`;
-  else if (notice === 'empty') status = `ยังไม่ได้ออกก้าวเลย ${mood.laugh} จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้`;
   else if (running) status = silent ? `${mood.shock} สัญญาณ GPS หาย ตอนนี้ยังไม่นับระยะ` : '';
-  // เว็บไม่บอกว่าปิดตำแหน่งแบบแม่นยำไว้ แต่ค่าที่ได้จะคลาดเป็นกิโล
-  else if (permission?.ios?.accuracy === 'reduced' || (gps?.accuracy ?? 0) > 1000)
-    status = `${mood.shock} เห็นแค่ตำแหน่งคร่าว ๆ จะไม่นับระยะ ช่วยเปิดตำแหน่งที่ตั้งจริงในการตั้งค่านะ${sound}`;
-  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร ออกตัวได้เลย${sound} ${mood.hi}`;
+  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร แตะ "เริ่มวิ่ง" แล้วออกตัวได้เลย${sound} ${mood.hi}`;
   else if (gps?.accuracy && gps.accuracy > 0)
     status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose} ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
   const face: Face | undefined =
-    faceIn(status) ?? (notice === 'done' || (running && now < cheer.until) ? 'happy' : session && !running ? 'sleepy' : undefined);
+    faceIn(status) ?? (notice === 'done' || (running && now < cheer.until) ? 'happy' : paused ? 'sleepy' : undefined);
   const unfinished =
     draft && session?.track === draft.track
-      ? `😴 รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} หยุดนับอยู่`
+      ? `😴 รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
       : '';
   const lost = `${indoor ? 'ไม่ได้ยินก้าว' : 'สัญญาณหายไป'}รวม ${formatTime(lostMs)} ระยะอาจน้อยกว่าจริง`;
 
   // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว เหลือที่ให้ข้อความสถานะ
   const keepOn = (height >= 620 || running || (!session && !denied)) && (
-    <Text style={styles.keepOn}>👀 เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}</Text>
+    <Text style={[styles.keepOn, short && styles.statusShort]}>👀 เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}</Text>
   );
-  const notes = [unfinished, status, lostMs > 0 && (outdoor || (steps > 0 && !silent)) && lost].filter(Boolean).join('\n');
+  const full = unkept && notice !== 'done' && '💾 เก็บลงเครื่องไม่ได้ อย่าเพิ่งปิดแอปนะ';
+  const notes = [unfinished, status, full, lostMs > 0 && (outdoor ? distance > 0 && !coarse : steps > 0 && !silent) && lost].filter(Boolean).join('\n');
 
   if (notice === 'distance') return <DistanceQuestion meters={distance} steps={steps} onSave={finishIndoor} onBack={() => setNotice(null)} />;
 
@@ -388,7 +410,7 @@ export function RunScreen({
                 label="ทิ้งรอบนี้"
                 emoji="🗑️"
                 kind="soft"
-                onPress={() => (distance > 0 || indoor ? setNotice('discard') : discard())}
+                onPress={() => (distance > 0 || indoor || activeMs > MINUTE ? setNotice('discard') : discard())}
               />
               <Button label="จบการวิ่ง" emoji="🏁" kind="dark" onPress={finish} />
             </>
@@ -396,7 +418,7 @@ export function RunScreen({
           {notice === 'discard' && (
             <>
               <Text style={[styles.question, short && styles.questionShort]}>
-                {mood.shock} ทิ้ง{indoor ? `รอบ ${formatTime(activeMs)} ` : ` ${formatKm(distance)} กม. `}เลยไหม{'\n'}เอากลับไม่ได้นะ{sound}
+                {mood.shock} ทิ้ง{indoor || distance === 0 ? `รอบ ${formatTime(activeMs)} ` : ` ${formatKm(distance)} กม. `}เลยไหม{'\n'}เอากลับไม่ได้นะ{sound}
               </Text>
               <Button label="ทิ้งเลย" emoji="🗑️" kind="dark" onPress={discard} />
             </>

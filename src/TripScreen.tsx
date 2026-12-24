@@ -167,7 +167,7 @@ function Place({ place: { name, province }, wide, role, off, onPick }: { place: 
       style={({ pressed }) => [styles.place, wide && styles.placeWide, role && styles.placeOn, off && styles.placeOff, pressed && { opacity: 0.7 }]}
     >
       <Text style={[styles.strong, off && styles.nameOff]}>{placeName(name)}</Text>
-      <Text style={styles.small}>{role ?? off ?? (placeName(name) === province ? `สถานี${name}` : `จ.${province}`)}</Text>
+      <Text style={[styles.small, role && { color: color.soot }]}>{role ?? off ?? (placeName(name) === province ? `สถานี${name}` : `จ.${province}`)}</Text>
     </Pressable>
   );
 }

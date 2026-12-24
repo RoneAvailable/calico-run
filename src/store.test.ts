@@ -1,0 +1,100 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { clearDraft, finishRun, loadBest, loadDraft, loadRuns, raiseBest, saveDraft, type Draft } from './store.ts';
+import type { Run } from './track.ts';
+
+Object.assign(AsyncStorage, (AsyncStorage as any).default); // node หุ้มแพ็กเกจแบบเก่าไว้อีกชั้น Metro ไม่หุ้ม
+
+const T = 1_766_530_800_000;
+
+/** ที่เก็บปลอม มีความจุ และสั่งให้การเขียนครั้งไหนพังก็ได้ after ถูกเรียกหลังทุกคำสั่ง เหมือนแอปถูกปิดตรงนั้น */
+function fakeDisk({ fails = () => false, after = () => {} }: { fails?(write: number): boolean; after?(): void } = {}) {
+  const disk = new Map<string, string>();
+  const used = () => [...disk].reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+  const it = { disk, room: Infinity, writes: 0, used };
+  Object.assign(AsyncStorage, {
+    getAllKeys: async () => [...disk.keys()],
+    getItem: async (key: string) => disk.get(key) ?? null,
+    removeItem: async (key: string) => (disk.delete(key), after()),
+    setItem: async (key: string, value: string) => {
+      const grows = value.length + key.length - (disk.has(key) ? disk.get(key)!.length + key.length : 0);
+      if (fails(it.writes++) || (grows > 0 && used() + grows > it.room)) throw new Error('QuotaExceededError');
+      disk.set(key, value);
+      after();
+    },
+  });
+  return it;
+}
+
+function session(count: number, indoor?: true): { draft: Draft; run: Run } {
+  const points = Array.from({ length: count }, (_, i) => ({ lat: 13.73 + i / 7500, lng: 100.54 + i / 9100, t: T + i * 5000 })).map((p) => ({ ...p, lat: Number(p.lat.toFixed(6)), lng: Number(p.lng.toFixed(6)) }));
+  const [distance, activeMs] = [count * 15.123456789 + 4000.123456789, 1_320_123];
+  const more = indoor && { indoor, steps: 5234 };
+  return {
+    draft: { startedAt: T, activeMs, track: { points, distance, since: T, seenAt: T + activeMs, lostMs: 61_234 }, ...more },
+    run: { id: String(T), startedAt: T, distance, activeMs, lostMs: 61_234, points, ...more },
+  };
+}
+
+test('ที่เต็มเป๊ะ จบรอบแล้วยังเก็บลงได้ ทั้งรอบยาว รอบสั้น และรอบบนลู่ที่ไม่มีจุด', async () => {
+  for (const [count, indoor] of [[0, true], [1], [2], [5], [20], [400], [8000]] as [number, true?][]) {
+    const { draft, run } = session(count, indoor);
+    const it = fakeDisk();
+    await saveDraft(draft);
+    it.room = it.used();
+    await finishRun(run);
+    await clearDraft();
+    assert.deepEqual(await loadRuns(), [run], `${count} จุด`);
+    assert.equal(await loadDraft(), null);
+  }
+});
+
+test('เขียนพังครั้งไหนก็ตาม หรือแอปถูกปิดจังหวะไหนก็ตาม รอบที่เพิ่งวิ่งยังอยู่ในเครื่องครบทุกจุด', async () => {
+  const { draft, run } = session(300);
+  for (let pattern = 0; pattern < 16; pattern++) {
+    const states: Map<string, string>[] = [];
+    const it = fakeDisk({ fails: (write) => write > 0 && ((pattern >> (write - 1)) & 1) === 1, after: () => states.push(new Map(it?.disk)) });
+    await saveDraft(draft);
+    const kept = await finishRun(run).then(() => true, () => false);
+    states.push(new Map(it.disk));
+    for (const state of states) {
+      const { disk } = fakeDisk();
+      for (const [key, value] of state) disk.set(key, value);
+      const [saved, left] = [await loadRuns(), await loadDraft()];
+      assert.ok(saved.length || left, `แบบที่ ${pattern}`);
+      assert.deepEqual(saved[0]?.points ?? left?.track.points, run.points);
+      assert.equal(saved[0]?.distance ?? left?.track.distance, run.distance);
+      if (kept && state === states.at(-1)) assert.deepEqual(saved, [run]);
+      if (!saved.length) assert.deepEqual(left, draft, 'เปิดใหม่ต้องวิ่งต่อหรือกดจบใหม่ได้เหมือนเดิม');
+    }
+  }
+});
+
+test('เก็บไม่ได้และไม่มีร่างในเครื่อง ต้องบอกว่าพัง', async () => {
+  fakeDisk({ fails: () => true });
+  await assert.rejects(finishRun(session(3).run));
+});
+
+test('ร่างของรุ่นก่อนยังเปิดได้ ร่างเสียได้ null', async () => {
+  const { disk } = fakeDisk();
+  const { draft } = session(4);
+  disk.set('calico:draft', JSON.stringify(draft));
+  assert.deepEqual(await loadDraft(), draft);
+  for (const text of ['', 'null', '7', '{"track":null}', JSON.stringify({ ...draft, track: { ...draft.track, points: '1,2;x' } }), JSON.stringify({ ...draft, track: { ...draft.track, points: 5 } })]) {
+    disk.set('calico:draft', text);
+    assert.equal(await loadDraft(), null, text);
+  }
+});
+
+test('ระยะที่ใช้ปลดล็อกมีแต่เพิ่ม ค่าเสียนับเป็น 0', async () => {
+  const { disk } = fakeDisk();
+  assert.equal(await loadBest(), 0);
+  await raiseBest(25_230.5);
+  await raiseBest(5000);
+  assert.equal(await loadBest(), 25_230.5);
+  for (const text of ['x', '-5', '"9"', '1e999', '{}']) {
+    disk.set('calico:best', text);
+    assert.equal(await loadBest(), 0, text);
+  }
+});

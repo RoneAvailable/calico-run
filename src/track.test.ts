@@ -131,6 +131,17 @@ test('recentPace ตรงกับความเร็วจริงทุก
   }
 });
 
+test('recentPace ขึ้นค่าตลอดตอนเดินช้า และหายไปเมื่อหยุดครบนาที', () => {
+  for (const speed of [1, 1.2, 1.4]) {
+    let track = startTrack(T0);
+    for (let s = 0; s <= 300; s++) {
+      track = addFix(track, fix(s, 0, speed * s, { speed }));
+      if (s >= 60) near(recentPace(track.points, T0 + s * 1000)!, 1000 / speed, 5);
+    }
+    assert.equal(recentPace(track.points, T0 + 361_000), null);
+  }
+});
+
 test('recentPace ช้าลงเมื่อหยุดยืน', () => {
   const { points } = runNorth(startTrack(T0), 0, 120);
   const end = T0 + 120_000;

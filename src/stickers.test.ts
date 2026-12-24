@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { centerOf, covers, follow, nextTurn, reshape, resized, type Fingers, type Spot } from './stickers.ts';
+import { centerOf, covers, follow, followPet, nextTurn, reshape, resized, type Fingers, type Spot, type Sticker } from './stickers.ts';
 
 const card = { width: 1080, height: 1920 };
 const box = { width: 400, height: 100 };
@@ -85,4 +85,15 @@ test('รู้ว่าจุดอยู่บนชิ้นไหม ทั�
   assert.deepEqual([on(upright, 0, 190), on(upright, 190, 0)], [true, false]);
   const slanted = { ...middle, turn: 45 };
   assert.deepEqual([on(slanted, 120, 120), on(slanted, 120, -120)], [true, false], 'หมุนตามเข็ม ปลายขวาอยู่ล่าง');
+});
+
+test('น้องที่มากับการ์ดเปล่าเปลี่ยนตามน้องที่เลือก ตัวที่ถูกแตะหรือแปะเองไม่เปลี่ยน', () => {
+  const now: Sticker = { id: 'pet', kind: 'pet', pet: 'coco', face: 'normal', x: 0.99, y: 0.64, size: 1, turn: 0 };
+  const route: Sticker = { ...middle, id: 'route', kind: 'route', on: true };
+  const old: Sticker = { ...now, pet: 'rotduan' };
+  assert.deepEqual(followPet([old, route], [route, now]), [now, route]);
+  for (const touched of [{ x: 0.98 }, { y: 0.6 }, { size: 1.2 }, { turn: 15 }, { face: 'love' }, { id: 'k3j2' }] as Partial<Sticker>[]) {
+    const mine = { ...old, ...touched } as Sticker;
+    assert.deepEqual(followPet([mine], [now]), [mine], JSON.stringify(touched));
+  }
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { packRuns, unpackExtras, unpackRuns, unpackTrip } from './backup.ts';
+import { packRuns, unpackExtras, unpackOwn, unpackRuns, unpackTrip } from './backup.ts';
 import { FIRST_TRIP } from './journey.ts';
 import { EMPTY, merge, type Library } from './library.ts';
 import { FACTS } from './stickers.ts';
@@ -65,4 +65,13 @@ test('เส้นทางรถไฟที่เลือกเองอย�
   assert.equal(unpackTrip(packRuns([], 9, undefined, FIRST_TRIP)), null);
   assert.equal(unpackTrip(packRuns([], 9)), null);
   assert.equal(unpackTrip('{"trip":{"from":"ดาวอังคาร","to":"เชียงใหม่","since":1}}'), null);
+});
+
+test('ระยะรวม ก้าวบนลู่ และน้องที่เลือกอยู่ในไฟล์ ค่าเสียทิ้งเฉพาะค่านั้น ไฟล์เก่าไม่มีผล', () => {
+  const own = { best: 80_000, step: 0.91, pet: 'coco' };
+  const none = { best: undefined, step: undefined, pet: undefined };
+  assert.deepEqual(unpackOwn(packRuns([run('1')], 9, undefined, undefined, own), ['coco']), own);
+  assert.deepEqual(unpackOwn(packRuns([run('1')], 9), ['coco']), none);
+  assert.deepEqual(unpackOwn('{"best":"9","step":0.91,"pet":"coco"}', ['snow']), { ...none, step: 0.91 });
+  assert.deepEqual(unpackOwn('{"best":1e999,"step":9,"pet":["coco"]}', ['coco']), none);
 });

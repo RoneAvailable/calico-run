@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arrivedBy, FIRST_TRIP, isFirstTrip, isTrip, notAhead, progress, reached, STATIONS, tripMeters, type Trip } from './journey.ts';
+import { arrivedBy, FIRST_TRIP, isFirstTrip, isTrip, kmLeft, notAhead, progress, reached, STATIONS, tripMeters, type Trip } from './journey.ts';
 import { findPlaces, LINES, provinceOf, route } from './railway.ts';
 import type { Run } from './track.ts';
 
@@ -25,6 +25,17 @@ test('ถึงระยะของสถานีพอดีนับว่�
 test('เลยเชียงใหม่แล้วจอดที่เชียงใหม่ ไม่มีสถานีถัดไป', () => {
   for (const meters of [751_400, 900_000])
     assert.deepEqual(progress(meters), { at: STATIONS.at(-1), next: null, toNext: 0, ratio: 1 });
+});
+
+test('วิ่งครบระยะที่บอกว่าเหลือแล้วถึงจริง และไม่บอกเกินร้อยเมตร', () => {
+  for (const goal of [7500, 22_200])
+    for (let total = 0; total < goal; total += 7) {
+      const told = Math.round(Number(kmLeft(goal - total)) * 1000);
+      assert.ok(told >= goal - total && told < goal - total + 100, `${total} บอก ${told}`);
+    }
+  assert.equal(kmLeft(22.2 * 1000 - 19_960), '2.3');
+  assert.equal(kmLeft(2200.0000000003), '2.2'); // เศษจากการคูณทศนิยม
+  assert.equal(kmLeft(0.2), '0.1');
 });
 
 test('รอบเดียวผ่านหลายสถานีได้ครบ และรอบถัดไปไม่นับซ้ำ', () => {

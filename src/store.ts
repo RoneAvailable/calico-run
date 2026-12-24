@@ -1,9 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { isRun } from './backup';
-import { packPoints, unpackPoints } from './pointPack';
-import { FIRST_TRIP, isTrip, notAhead, type Trip } from './journey';
-import type { Point, Run, Track } from './track';
-import { isStepLength } from './steps';
+import { isRun } from './backup.ts';
+import { packPoints, unpackPoints } from './pointPack.ts';
+import { FIRST_TRIP, isTrip, notAhead, type Trip } from './journey.ts';
+import type { Point, Run, Track } from './track.ts';
+import { isStepLength } from './steps.ts';
 
 // indoor กับ steps มีเฉพาะรอบบนลู่วิ่ง
 export type Draft = { startedAt: number; activeMs: number; track: Track; indoor?: true; steps?: number };
@@ -18,6 +18,7 @@ const FEEDBACK = 'calico:feedback';
 const FEEDBACK_DRAFT = 'calico:feedback-draft';
 const TREADMILL = 'calico:treadmill';
 const TRIP = 'calico:trip';
+const BEST = 'calico:best';
 
 export type Feedback = { t: number; text: string };
 
@@ -27,6 +28,8 @@ const isPoints = (v: any): v is Point[] =>
 const isDraft = (v: any): v is Draft =>
   numbers(v?.startedAt, v?.activeMs, v?.track?.distance, v?.track?.since, v?.track?.seenAt, v?.track?.lostMs, v?.steps ?? 0) &&
   isPoints(v.track.points);
+
+const isMeters = (v: unknown): v is number => numbers(v) && (v as number) >= 0;
 
 const isTreadmill = (v: any): v is Treadmill =>
   typeof v?.indoor === 'boolean' && (v.step === undefined || isStepLength(v.step));
@@ -69,11 +72,41 @@ export const freeRoom = () => AsyncStorage.removeItem(SPARE);
 
 export const deleteRun = (id: string) => AsyncStorage.removeItem(RUN + id);
 
-export const loadDraft = async () => parse(await AsyncStorage.getItem(DRAFT), isDraft);
+/** ร่างที่ถูกบีบตอนที่เต็มก็เปิดได้ */
+export async function loadDraft() {
+  const draft = parse(await AsyncStorage.getItem(DRAFT), (v): v is any => typeof v === 'object');
+  if (typeof draft?.track?.points === 'string') draft.track.points = unpackPoints(draft.track.points);
+  return isDraft(draft) ? draft : null;
+}
 
-export const saveDraft = (d: Draft) => AsyncStorage.setItem(DRAFT, JSON.stringify(d));
+// ช่องว่างท้ายร่างคือที่จองไว้ให้รอบจริง รอบบนลู่ไม่มีจุดให้บีบ บีบร่างแล้วจึงต้องได้ที่จากตรงนี้
+const ROOM = ' '.repeat(400);
+
+export const saveDraft = (d: Draft) => AsyncStorage.setItem(DRAFT, JSON.stringify(d) + ROOM);
 
 export const clearDraft = () => AsyncStorage.removeItem(DRAFT);
+
+/**
+ * เก็บรอบที่วิ่งจบ ที่เต็มก็บีบร่างซึ่งใหญ่กว่ารอบจริงหลายเท่า แล้วลองอีกครั้ง
+ * ไม่ลบร่างก่อนรอบลงเครื่อง เพราะเขียนร่างคืนอาจพังด้วย พังหรือแอปถูกปิดจังหวะไหนรอบนี้จึงยังอยู่
+ */
+export async function finishRun(run: Run) {
+  try {
+    await saveRun(run);
+  } catch (error) {
+    const draft = await loadDraft();
+    if (!draft) throw error;
+    await AsyncStorage.setItem(DRAFT, JSON.stringify({ ...draft, track: { ...draft.track, points: packPoints(draft.track.points) } }));
+    await saveRun(run);
+  }
+}
+
+export const loadBest = async () => parse(await AsyncStorage.getItem(BEST), isMeters) ?? 0;
+
+/** มีแต่เพิ่ม เปิดไว้สองแท็บหรือเปิดรายการรอบเก่าไม่ได้ ค่าที่น้อยกว่าก็ไม่ทับ */
+export async function raiseBest(meters: number) {
+  if (meters > (await loadBest())) await AsyncStorage.setItem(BEST, String(meters));
+}
 
 export const loadTreadmill = async (): Promise<Treadmill> =>
   parse(await AsyncStorage.getItem(TREADMILL), isTreadmill) ?? { indoor: false };

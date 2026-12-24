@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
-import { isFirstTrip, kmLeft, progress, totalOf, tripMeters, type Trip } from './journey';
+import { isFirstTrip, kmLeft, progress, tripMeters, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { MoodFace } from './MoodFace';
 import { Patch } from './Patches';
@@ -19,9 +19,9 @@ const RAIL = 64; // กลางราง
 const MARK = 132; // กลางจุดสถานี
 const TRAIN = 94;
 
-type Props = { runs: Run[]; trip: Trip; onTrip(trip: Trip): void; unlocks: { km: number; name: string }[] };
+type Props = { runs: Run[]; best: number; trip: Trip; onTrip(trip: Trip): void; unlocks: { km: number; name: string }[] };
 
-export function JourneyScreen({ runs, trip, onTrip, unlocks }: Props) {
+export function JourneyScreen({ runs, best, trip, onTrip, unlocks }: Props) {
   const insets = useSafeAreaInsets();
   const { width, height, short } = useLayout();
   const scroll = useRef<ScrollViewInstance>(null);
@@ -35,8 +35,7 @@ export function JourneyScreen({ runs, trip, onTrip, unlocks }: Props) {
 
   // แบบการ์ดปลดล็อกด้วยระยะวิ่งรวม มีแต่เส้นแรกที่ระยะนั้นตรงกับสถานี
   const first = isFirstTrip(trip);
-  const ran = totalOf(runs);
-  const gift = first ? undefined : unlocks.filter(({ km }) => km * 1000 > ran).sort((a, b) => a.km - b.km)[0];
+  const gift = first ? undefined : unlocks.filter(({ km }) => km * 1000 > best).sort((a, b) => a.km - b.km)[0];
 
   // จอแคบกว่า iPhone ปกติ ขยับรอยเปรอะออกไปทางขอบ ไม่ให้ไปอยู่ใต้ชื่อสถานี
   const shift = Math.min(0, width - 375);
@@ -79,7 +78,7 @@ export function JourneyScreen({ runs, trip, onTrip, unlocks }: Props) {
       </Text>
       {gift && (
         <Text style={styles.gift}>
-          🎁 วิ่งรวมอีก {kmLeft(gift.km * 1000 - ran)} กม. ได้แบบ{gift.name}
+          🎁 วิ่งรวมอีก {kmLeft(gift.km * 1000 - best)} กม. ได้แบบ{gift.name}
         </Text>
       )}
       <Pressable
@@ -133,9 +132,9 @@ export function JourneyScreen({ runs, trip, onTrip, unlocks }: Props) {
             {first &&
               unlocks
                 .filter(({ km }) => stations.find((s) => s.km >= km) === station)
-                .map(({ name }) => (
-                  <Text key={name} style={[styles.unlock, i <= last && styles.unlocked]}>
-                    {i <= last ? `ได้แบบ${name}แล้ว ${mood.love}` : `ถึงแล้วได้แบบ${name} 🎁`}
+                .map(({ name, km }) => (
+                  <Text key={name} style={[styles.unlock, km * 1000 <= best && styles.unlocked]}>
+                    {km * 1000 <= best ? `ได้แบบ${name}แล้ว ${mood.love}` : `ถึงแล้วได้แบบ${name} 🎁`}
                   </Text>
                 ))}
           </View>

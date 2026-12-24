@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import app from '../app.json';
-import { packRuns, unpackExtras, unpackRuns, unpackTrip, type Extras } from './backup';
+import { packRuns, unpackExtras, unpackOwn, unpackRuns, unpackTrip, type Extras, type Own } from './backup';
 import { localInput } from './cardDetails';
 import { changeLibrary, loadCutouts, loadLibrary, saveCutout } from './cardStore';
 import { download } from './download';
@@ -11,8 +11,8 @@ import { isFirstTrip, type Trip } from './journey';
 import { cutoutsOf, EMPTY, merge, MOST_MINE, type Library } from './library';
 import { clearLog, log, readLog, type Entry } from './log';
 import { MoodFace } from './MoodFace';
-import { freeRoom, holdRoom, loadFeedback, saveFeedback, type Feedback } from './store';
-import { faceIn, mood, pet, READY, sound } from './pets';
+import { freeRoom, holdRoom, loadFeedback, loadTreadmill, saveFeedback, saveTreadmill, type Feedback } from './store';
+import { EVERYONE, faceIn, keepPet, mood, ownPet, pet, PETS, READY, sound } from './pets';
 import { TEMPLATES } from './templates';
 import { color, font } from './theme';
 import type { Run } from './track';
@@ -43,12 +43,14 @@ async function copy(text: string) {
 
 type Restore = (fresh: Run[]) => Promise<number>;
 
-export function FeedbackScreen({ text, onText, runs, trip, onRestore, onTrip, onGuide }: {
+export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBest, onTrip, onGuide }: {
   text: string;
   onText(text: string): void;
   runs: Run[];
+  best: number;
   trip: Trip;
   onRestore: Restore;
+  onBest(meters: number): void;
   onTrip(trip: Trip): Promise<void>;
   onGuide(): void;
 }) {
@@ -165,7 +167,7 @@ export function FeedbackScreen({ text, onText, runs, trip, onRestore, onTrip, on
         </View>
       )}
 
-      {Platform.OS === 'web' && <Backup runs={runs} trip={trip} onRestore={onRestore} onTrip={onTrip} />}
+      {Platform.OS === 'web' && <Backup runs={runs} best={best} trip={trip} onRestore={onRestore} onBest={onBest} onTrip={onTrip} />}
 
       <Pressable
         onPress={() => {
@@ -274,12 +276,30 @@ async function restoreExtras(file: Extras, have: Extras) {
   ].join('');
 }
 
+/** ก้าวบนลู่กับน้องที่เลือก เครื่องที่มีของตัวเองแล้วไม่ไปเปลี่ยนให้ คืนประโยคต่อท้าย */
+async function restoreOwn({ step, pet: id }: Own) {
+  let said = '';
+  try {
+    if (id && ownPet() === null) {
+      keepPet(id);
+      if (id !== pet.id) said = ` · เปิดแอปครั้งหน้า ${id === EVERYONE ? 'น้องทุกตัว' : PETS.find((p) => p.id === id)!.name}จะมาวิ่งด้วย`;
+    }
+    const treadmill = await loadTreadmill();
+    if (step && !treadmill.step) await saveTreadmill({ ...treadmill, step });
+  } catch (error) {
+    log('กู้น้องกับก้าวบนลู่ไม่ได้', error);
+    said = ` · ${mood.cry} น้องที่เลือกกับก้าวบนลู่กู้ได้ไม่ครบ ที่ว่างอาจเต็ม`;
+  }
+  return said;
+}
+
 /** รอบวิ่งมีอยู่ในเครื่องนี้ที่เดียว ไฟล์สำรองคือทางเดียวที่จะได้คืนถ้าแอปถูกลบ */
-function Backup({ runs, trip, onRestore, onTrip }: { runs: Run[]; trip: Trip; onRestore: Restore; onTrip(trip: Trip): Promise<void> }) {
+function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; best: number; trip: Trip; onRestore: Restore; onBest(meters: number): void; onTrip(trip: Trip): Promise<void> }) {
   const [note, setNote] = useState('');
   const picker = useRef<HTMLInputElement>(null);
   // อ่านไว้ก่อนแตะ Safari ยอมให้แชร์เฉพาะตอนที่เพิ่งแตะ · null คือยังอ่านไม่เสร็จ
   const [extras, setExtras] = useState<Extras | null>(null);
+  const [step, setStep] = useState<number>();
   const [lost, setLost] = useState(false); // อ่านแบบหรือรูปสติกเกอร์ไม่ได้ ต้องบอกว่าไฟล์ไม่ครบ
   const mine = extras?.library.mine.length ?? 0;
 
@@ -290,8 +310,9 @@ function Backup({ runs, trip, onRestore, onTrip }: { runs: Run[]; trip: Trip; on
       return undefined;
     };
     setLost(false);
-    const [library = EMPTY, { cutouts, trouble }] = await Promise.all([loadLibrary(PET_IDS).catch(fail), loadCutouts()]);
+    const [library = EMPTY, { cutouts, trouble }, treadmill] = await Promise.all([loadLibrary(PET_IDS).catch(fail), loadCutouts(), loadTreadmill().catch(() => null)]);
     if (trouble) fail(trouble);
+    setStep(treadmill?.step);
     setExtras({ library, cutouts });
   }
   useEffect(() => {
@@ -301,7 +322,7 @@ function Backup({ runs, trip, onRestore, onTrip }: { runs: Run[]; trip: Trip; on
   async function backup() {
     setNote('');
     const now = Date.now();
-    const file = new File([packRuns(runs, now, extras!, trip)], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
+    const file = new File([packRuns(runs, now, extras!, trip, { best, step, pet: ownPet() ?? undefined })], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
     try {
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
       else download(file);
@@ -320,8 +341,10 @@ function Backup({ runs, trip, onRestore, onTrip }: { runs: Run[]; trip: Trip; on
     if (!fresh) return setNote(`${mood.shock} ไฟล์นี้ไม่ใช่ไฟล์สำรองรอบวิ่ง เลือกไฟล์ที่ชื่อขึ้นต้นด้วย calico-run-backup นะ`);
     const count = fresh.length && (await onRestore(fresh));
     if (fresh.length) log('กู้รอบวิ่ง', `${count} จาก ${fresh.length} รอบ`);
-    const more = await restoreExtras(unpackExtras(text, PET_IDS), extras!);
-    if (more) read();
+    const own = unpackOwn(text, [EVERYONE, ...PET_IDS]);
+    onBest(own.best ?? 0);
+    const more = (await restoreExtras(unpackExtras(text, PET_IDS), extras!)) + (await restoreOwn(own));
+    read();
     // เลือกเส้นไว้ในเครื่องนี้แล้วไม่ไปเปลี่ยนให้
     const saved = unpackTrip(text);
     if (saved && isFirstTrip(trip)) await onTrip(saved);
@@ -336,7 +359,7 @@ function Backup({ runs, trip, onRestore, onTrip }: { runs: Run[]; trip: Trip; on
         กันรอบวิ่งหาย 🛟
       </Text>
       <Text style={styles.small}>ลบไอคอนแอปจากหน้าจอโฮมแล้วรอบวิ่งจะหายหมด สำรองเป็นไฟล์ไว้ ถึงหายก็กู้กลับมาได้{sound}</Text>
-      <Text style={styles.small}>ในไฟล์มีเส้นทางที่วิ่ง เส้นทางรถไฟที่เลือก แบบของฉันพร้อมรูปสติกเกอร์ ดาว และโน้ต ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปถ่ายและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
+      <Text style={styles.small}>ในไฟล์มีเส้นทางที่วิ่ง เส้นทางรถไฟกับน้องที่เลือก ก้าวบนลู่ แบบของฉันพร้อมรูปสติกเกอร์ ดาว และโน้ต ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปถ่ายและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
       <View style={[styles.actions, styles.backupActions]}>
         <Small label="สำรองรอบวิ่ง" emoji="📦" onPress={backup} disabled={!extras || !(runs.length || mine)} />
         <Small label="กู้รอบวิ่ง" emoji="🛟" onPress={() => picker.current?.click()} disabled={!extras} />

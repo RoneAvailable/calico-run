@@ -42,7 +42,7 @@ import {
 } from './cardStore';
 import { Chip, Chips } from './Chips';
 import { download } from './download';
-import { arrivedBy, totalOf, type Trip } from './journey';
+import { arrivedBy, isFirstTrip, totalOf, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { addMine, countUse, dropMine, editMine, EMPTY, newId, sameLayout, type Change, type Layout, type Library } from './library';
 import { Loading } from './Loading';
@@ -59,6 +59,7 @@ import {
   FACES,
   FACTS,
   follow,
+  followPet,
   MOST,
   nextTurn,
   reshape,
@@ -208,7 +209,7 @@ function Tool({ label, emoji, onPress }: { label: string; emoji: string; onPress
   );
 }
 
-type Props = { run: Run; runs: Run[]; trip: Trip; onBack(): void; onFeedback(text: string): void };
+type Props = { run: Run; runs: Run[]; best: number; trip: Trip; onBack(): void; onFeedback(text: string): void };
 
 /** เปิดที่แต่งค้างไว้ของรอบนี้ขึ้นมาก่อน แล้วค่อยให้แต่งต่อ */
 export function CardScreen(props: Props) {
@@ -225,16 +226,20 @@ export function CardScreen(props: Props) {
       return null;
     };
     Promise.all([loadDesign(run.id).catch(lost), loadPhoto(run.id).catch(lost), loadCutouts(), loadLibrary(PET_IDS).catch(lost)]).then(([text, photo, { cutouts, trouble }, library]) => {
-      const usable = TEMPLATES.filter((t) => (t.unlockAt ?? 0) * 1000 <= totalOf(runs));
-      const design = readDesign(text, blankCard(run), usable.map((t) => t.name), FORMATS.map((f) => f.name), PET_IDS);
+      // แบบที่ล็อกก็รับ ก่อน 0.8.0 ลบรอบแล้วแบบที่ได้แล้วกลับไปล็อก การ์ดที่ทำไว้ต้องหน้าตาเดิม
+      const design = readDesign(text, blankCard(run), TEMPLATES.map((t) => t.name), FORMATS.map((f) => f.name), PET_IDS);
       // รูปที่เอาออกจากถาดไปแล้วไม่ต้องค้างในการ์ด แต่ถ้ารอบนี้เปิดถาดไม่ได้ อย่าเพิ่งทิ้ง
       if (trouble) lost(trouble);
       else design.stickers = design.stickers.filter((s) => s.kind !== 'cutout' || cutouts.some((c) => c.id === s.cutout));
+      // น้องที่ยังไม่ถูกแตะเปลี่ยนตามน้องที่เลือกทุกที่พร้อมกัน ไม่งั้นการ์ดจะดูเหมือนถูกแก้จากแบบ
+      const fresh = <T extends Layout>(old: T): T => ({ ...old, stickers: followPet(old.stickers, STICKERS) });
+      design.stickers = followPet(design.stickers, STICKERS);
+      design.kept = Object.fromEntries(Object.entries(design.kept).map(([id, layout]) => [id, fresh(layout)]));
       // แบบที่ใส่อยู่ถูกลบไปแล้ว ของบนการ์ดยังอยู่ครบ กลายเป็น "จัดเอง"
       if (!library?.mine.some(({ id }) => id === design.mine)) design.mine = '';
       setCutouts(cutouts);
       setUnread(!!trouble);
-      setLibrary(library ?? EMPTY);
+      setLibrary(library ? { ...library, mine: library.mine.map(fresh) } : EMPTY);
       setOld({ design, photo, blank: !text });
     });
   }, []);
@@ -269,7 +274,7 @@ type EditorProps = Props & {
   onRestart(): void;
 };
 
-function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cutouts, setCutouts, unread, library, change: changeSaved, onRestart }: EditorProps) {
+function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blank, cutouts, setCutouts, unread, library, change: changeSaved, onRestart }: EditorProps) {
   const [template, setTemplate] = useState(TEMPLATES.find((t) => t.name === old.template)!);
   const [format, setFormat] = useState(FORMATS.find((f) => f.name === old.format)!);
   const [title, setTitle] = useState(old.title);
@@ -280,6 +285,7 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
   const [pasting, setPasting] = useState(false); // ถาดสติกเกอร์เปิดอยู่
   const [mine, setMine] = useState(old.mine);
   const kept = useRef(old.kept);
+  const [aside, setAside] = useState<{ [mine: string]: Sticker[] | undefined }>({}); // ที่จัดไว้ก่อนแตะกลับเป็นแบบเดิม
   const [show, setShow] = useState(old.show);
   // เปลี่ยนเฉพาะบนการ์ด รอบที่บันทึกไว้คงเดิม
   const start = localInput(run.startedAt);
@@ -368,9 +374,9 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
     if (WEB) import('./cardVideo').then(({ canRecord }) => setCanFilm(canRecord()), (error) => log('เปิดตัวทำวิดีโอไม่ได้', error));
   }, [run]);
 
-  // ดูจากรอบที่วิ่งก่อนหน้า ป้าย "ใหม่" จึงอยู่กับรอบที่ปลดล็อกเสมอ ไม่ต้องจำเพิ่ม
-  const total = totalOf(runs);
-  const before = totalOf(runs.filter((r) => r.startedAt < run.startedAt));
+  // ดูจากรอบที่วิ่งก่อนหน้า ป้าย "ใหม่" จึงอยู่กับรอบที่ปลดล็อกเสมอ ไม่ต้องจำเพิ่ม · รอบที่ลบไปแล้วถือว่าวิ่งก่อนรอบนี้
+  const gone = best - totalOf(runs);
+  const before = gone + totalOf(runs.filter((r) => r.startedAt < run.startedAt));
   const arrived = arrivedBy(run, runs, trip);
 
   const items = useMemo(
@@ -382,6 +388,12 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
   );
   const chosen = items.find(({ key }) => key === mine) ?? items.find(({ key }) => key === template.name)!;
   const changed = chosen.mine !== undefined && !sameLayout(chosen.mine, { stickers, show });
+  // แบบของฉันยังจำรูปที่เอาออกจากถาดไปแล้ว บนการ์ดมองไม่เห็นและเอาออกเองไม่ได้ จึงไม่นับ
+  const has = (cutout: string) => cutouts.some(({ id }) => id === cutout);
+  const real = (s: Sticker) => s.kind !== 'cutout' || unread || has(s.cutout);
+  // เทียบและคืนเฉพาะชิ้นบนการ์ด ชิปวันที่กับอุณหภูมิเป็นของที่ผู้ใช้กรอก ไม่ใช่การจัดวาง
+  const original = chosen.mine?.stickers ?? STICKERS;
+  const moved = template.stickers === true && !sameLayout({ stickers: original.filter(real), show }, { stickers: stickers.filter(real), show });
   const layout = (): Layout => ({ stickers: latest.current, show });
   /**
    * จำที่จัดไว้กับแบบที่กำลังจะเปลี่ยนออก แตะกลับมาแล้วยังอยู่
@@ -410,6 +422,14 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
     },
     [mine, changed, show],
   );
+
+  /** วางชิ้นใหม่ทั้งชุด ที่จัดอยู่พักไว้ให้แตะคืนได้จนกว่าจะออกจากการ์ดใบนี้ */
+  function rearrange(next: Sticker[]) {
+    setAside({ ...aside, [mine]: moved ? latest.current : undefined });
+    setStickers(next);
+    setSelected(null);
+    needPets(next);
+  }
 
   function addTemplate(name: string) {
     const id = newId();
@@ -525,8 +545,6 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
     if (unread && decorating && latest.current.some((s) => s.kind === 'cutout' && !has(s.cutout))) tell({ text: `${mood.cry} เปิดรูปสติกเกอร์ไม่ได้ กดกลับแล้วเปิดการ์ดใบนี้ใหม่นะ` });
   }, [decorating, mine]);
 
-  const has = (cutout: string) => cutouts.some(({ id }) => id === cutout);
-
   const needPets = (list: Sticker[]) =>
     Promise.all(list.map((s) => s.kind === 'pet' && petSticker(s.pet, s.face))).catch(() =>
       tell({ text: `${mood.cry} โหลดสติกเกอร์น้องได้ไม่ครบ เช็กเน็ตแล้วเปิดการ์ดใบนี้ใหม่` }),
@@ -604,8 +622,6 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
   async function stick(extra: Extra) {
     setNote(null);
     const [who, unit] = extra.kind === 'pet' ? ['น้อง', 'ตัว'] : ['รูป', 'รูป'];
-    // แบบของฉันยังจำรูปที่เอาออกจากถาดไปแล้ว บนการ์ดมองไม่เห็นและเอาออกเองไม่ได้ จึงไม่นับและไม่เก็บต่อ
-    const real = (s: Sticker) => s.kind !== 'cutout' || unread || has(s.cutout);
     if (latest.current.filter((s) => s.kind === extra.kind && real(s)).length >= MOST) return tell({ text: `การ์ดใบนี้มี${who}ครบ ${MOST} ${unit}แล้ว เอาออกสัก${unit}ก่อนนะ${sound}` });
     if (extra.kind === 'pet' && !(await ready(extra.pet, extra.face))) return;
     const id = Math.random().toString(36).slice(2);
@@ -840,11 +856,15 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
         onSend={onFeedback}
         tell={tell}
         changed={changed}
+        moved={moved}
+        undoable={decorating === true && aside[mine] !== undefined}
+        onReset={() => rearrange(original)}
+        onUndo={() => rearrange(aside[mine]!)}
         blank={blank && chosen.key === OWN.name}
-        total={total}
+        total={best}
         before={before}
+        onRoute={isFirstTrip(trip) && gone < 1} // ทศนิยมบวกคนละลำดับอาจต่างกันนิดเดียว
         run={run}
-        trip={trip}
         when={when || start}
         show={(mine && kept.current['']?.show) || show} // แบบของแอปกลับไปใช้ค่านี้เมื่อถอดแบบของฉัน
         temp={temp}
@@ -852,7 +872,7 @@ function Editor({ run, runs, trip, onBack, onFeedback, old, oldPhoto, blank, cut
         cutouts={cutouts}
       />
     ),
-    [items, library, choose, chosen.key, total, before, trip, when, temp, uri, cutouts],
+    [items, library, choose, chosen.key, moved, aside, best, before, trip, when, temp, uri, cutouts],
   );
   const saved = <Text style={[styles.small, styles.tip]}>✅ เซฟรอบนี้แล้ว กลับมาทำรูปอีกกี่ใบก็ได้</Text>;
   const arrival = arrived && (

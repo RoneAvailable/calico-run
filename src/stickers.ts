@@ -96,6 +96,13 @@ export function follow<T extends Spot>(from: T, start: Fingers, now: Fingers, bo
   return centerAt({ ...from, size, turn }, at, box, card);
 }
 
+/** น้องที่มากับการ์ดเปล่าและยังไม่ถูกแตะ เปลี่ยนเป็นน้องที่เลือกอยู่ตอนนี้ · blank คือการ์ดเปล่าของตอนนี้ */
+export function followPet(stickers: Sticker[], blank: Sticker[]): Sticker[] {
+  const now = blank.find((s) => s.kind === 'pet')!;
+  const same = (s: Sticker) => s.kind === 'pet' && s.id === now.id && s.face === 'normal' && s.x === now.x && s.y === now.y && s.size === now.size && s.turn === now.turn;
+  return stickers.map((s) => (same(s) ? now : s));
+}
+
 const between = (n: unknown, min: number, max: number) => Number.isFinite(n) && (n as number) >= min && (n as number) <= max;
 
 /** ชิ้นไหนเสียใช้ของการ์ดเปล่าแทนเฉพาะชิ้นนั้น น้องหรือรูปที่เสียไม่มีของแทน จึงทิ้งไป */

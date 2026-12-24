@@ -91,12 +91,12 @@ export function pace(distance: number, ms: number) {
   return distance < 50 || ms <= 0 ? null : ms / distance;
 }
 
-/** เพซช่วง 30 วินาทีล่าสุด */
+/** เพซช่วง 30 วินาทีล่าสุด คนเดินได้จุดใหม่ช้า ถ้ายังไม่ครบสองช่วงจุดจึงมองย้อนถึง 60 วินาที */
 export function recentPace(points: Point[], now: number) {
   let distance = 0;
   let from = now;
   for (let i = points.length - 1; i > 0; i--) {
-    if (points[i].gap || points[i - 1].t < now - PACE_WINDOW_MS) break;
+    if (points[i].gap || points[i - 1].t < now - (distance < 2 * MIN_STEP ? 2 * PACE_WINDOW_MS : PACE_WINDOW_MS)) break;
     distance += metersBetween(points[i - 1], points[i]);
     from = points[i - 1].t;
   }

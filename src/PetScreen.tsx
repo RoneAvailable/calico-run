@@ -27,7 +27,7 @@ export function PetScreen({ onBack }: { onBack(): void }) {
           วันนี้วิ่งกับใครดี 🐾
         </Text>
         <Text style={[styles.small, { textAlign: 'left' }]} accessibilityLiveRegion="polite">
-          {offline ? `${mood.shock} ตอนนี้ไม่มีเน็ต เปลี่ยนน้องไม่ได้ ต่อเน็ตแล้วแตะใหม่นะ` : 'เลือกแล้วสีและหน้าทั้งแอปจะเปลี่ยนตาม รอบวิ่งเดิมยังอยู่ครบ'}
+          {offline ? `${mood.shock} ตอนนี้ไม่มีเน็ต เปลี่ยนน้องไม่ได้ ต่อเน็ตแล้วแตะใหม่นะ` : 'เลือกแล้วสีและหน้าทั้งแอปจะเปลี่ยนตาม การ์ดที่ทำไว้ก็เปลี่ยนสีด้วย รอบวิ่งเดิมยังอยู่ครบ'}
         </Text>
         <View style={styles.grid}>
           <Choice id={EVERYONE} name="ทุกตัว" trait="สลับน้องให้วันละตัว" size={size} onPick={pick}>

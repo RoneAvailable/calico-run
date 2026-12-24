@@ -169,6 +169,12 @@ function read() {
   }
 }
 
+/** น้องที่เลือกเองในเครื่องนี้ ยังไม่เคยเลือกได้ null */
+export const ownPet = read;
+
+/** จำน้องจากไฟล์สำรอง มาวิ่งด้วยตอนเปิดแอปครั้งหน้า เพราะสีและภาพอ่านครั้งเดียวตอนเปิด */
+export const keepPet = (id: string) => localStorage.setItem(KEY, id);
+
 export const chosen = read() ?? READY[0].id;
 export const pet = pickPet(chosen);
 
@@ -183,7 +189,7 @@ try {
 export async function choosePet(id: string) {
   // ไม่มีเน็ตแล้วโหลดใหม่ หน้าแอปจะหายไปทั้งหน้า ยกเว้นเก็บไว้ในเครื่องแล้ว ซึ่งมีน้องครบทุกตัว (public/sw.js)
   if (!navigator.onLine && !(await globalThis.caches?.match('./').catch(() => undefined))) return false;
-  localStorage.setItem(KEY, id);
+  keepPet(id);
   window.location.reload();
   return true;
 }

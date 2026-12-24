@@ -25,8 +25,8 @@ export const totalOf = (runs: { distance: number }[]) => runs.reduce((sum, run) 
 export const tripMeters = (runs: Pick<Run, 'startedAt' | 'distance'>[], trip: Trip) =>
   totalOf(runs.filter((run) => run.startedAt >= trip.since));
 
-/** ระยะที่เหลือเป็นกิโลเมตร ไม่ขึ้น 0.0 ทั้งที่ยังไม่ถึง */
-export const kmLeft = (meters: number) => (Math.max(100, meters) / 1000).toFixed(1);
+/** ระยะที่เหลือเป็นกิโลเมตร ปัดขึ้นเสมอ วิ่งครบตามที่บอกแล้วต้องถึงจริง ปัดเป็นเมตรก่อนกันเศษทศนิยมดันขึ้นเกิน */
+export const kmLeft = (meters: number) => (Math.max(1, Math.ceil(Math.round(meters) / 100)) / 10).toFixed(1);
 
 /** at คือสถานีล่าสุดที่ถึง toNext เป็นเมตร ถึงปลายทางแล้ว next เป็น null และ ratio เป็น 1 */
 export function progress(totalMeters: number, stations = STATIONS) {
