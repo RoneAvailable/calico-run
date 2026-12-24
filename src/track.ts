@@ -24,6 +24,9 @@ export type Run = {
   activeMs: number;
   lostMs: number;
   points: Point[];
+  // มีเฉพาะรอบบนลู่วิ่ง points ว่าง และ steps ไม่มีเมื่อเครื่องนับก้าวไม่ได้
+  indoor?: true;
+  steps?: number;
 };
 
 const MAX_ACCURACY = 30; // เมตร
@@ -51,7 +54,7 @@ export function resumeTrack(track: Track, now: number): Track {
   return { ...track, since: now, seenAt: now };
 }
 
-/** ปิดช่วงวิ่ง ถ้าสัญญาณหายอยู่ตอนกดพัก จะไม่มีสัญญาณถัดไปมานับให้ จึงต้องนับตรงนี้ */
+/** ปิดช่วงวิ่ง ถ้าสัญญาณ (หรือก้าวบนลู่) หายอยู่ตอนกดพัก จะไม่มีสัญญาณถัดไปมานับให้ จึงต้องนับตรงนี้ */
 export function pauseTrack(track: Track, now: number): Track {
   const silence = now - track.seenAt;
   return silence > LOST_AFTER_MS ? { ...track, lostMs: track.lostMs + silence } : track;

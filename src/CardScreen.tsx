@@ -23,7 +23,7 @@ import { captureRef } from 'react-native-view-shot';
 import { askTemp, cardDetails, cleanTemp, inline, localInput, SHOW, type Show } from './cardDetails';
 import { dropPhoto, loadDesign, loadPhoto, readDesign, removeCard, saveDesign, savePhoto, type Design, type Framing, type Photo } from './cardStore';
 import { download } from './download';
-import { kmLeft, reached, STATIONS, totalOf } from './journey';
+import { arrivedBy, isFirstTrip, kmLeft, STATIONS, totalOf, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { Loading } from './Loading';
 import { log } from './log';
@@ -209,7 +209,7 @@ function Field({ label, emoji, value, onChange, placeholder }: { label: string; 
   );
 }
 
-type Props = { run: Run; runs: Run[]; onBack(): void };
+type Props = { run: Run; runs: Run[]; trip: Trip; onBack(): void };
 
 /** เปิดที่แต่งค้างไว้ของรอบนี้ขึ้นมาก่อน แล้วค่อยให้แต่งต่อ */
 export function CardScreen(props: Props) {
@@ -237,7 +237,7 @@ export function CardScreen(props: Props) {
   return old ? <Editor key={turn} {...props} old={old.design} oldPhoto={old.photo} onRestart={restart} /> : <View style={styles.screen} />;
 }
 
-function Editor({ run, runs, onBack, old, oldPhoto, onRestart }: Props & { old: Design; oldPhoto: Photo | null; onRestart(): void }) {
+function Editor({ run, runs, trip, onBack, old, oldPhoto, onRestart }: Props & { old: Design; oldPhoto: Photo | null; onRestart(): void }) {
   const [template, setTemplate] = useState(TEMPLATES.find((t) => t.name === old.template)!);
   const [format, setFormat] = useState(FORMATS.find((f) => f.name === old.format)!);
   const [title, setTitle] = useState(old.title);
@@ -324,7 +324,7 @@ function Editor({ run, runs, onBack, old, oldPhoto, onRestart }: Props & { old: 
   // ดูจากรอบที่วิ่งก่อนหน้า ป้าย "ใหม่" จึงอยู่กับรอบที่ปลดล็อกเสมอ ไม่ต้องจำเพิ่ม
   const total = totalOf(runs);
   const before = totalOf(runs.filter((r) => r.startedAt < run.startedAt));
-  const arrived = reached(before, before + run.distance).at(-1);
+  const arrived = arrivedBy(run, runs, trip);
   const choose = useCallback(
     (item: Template) => {
       const left = (item.unlockAt ?? 0) * 1000 - total;
@@ -333,10 +333,15 @@ function Editor({ run, runs, onBack, old, oldPhoto, onRestart }: Props & { old: 
         setTemplate(item);
         return;
       }
-      const station = STATIONS.find((s) => s.km === item.unlockAt);
-      tell({ text: `🔒 แบบ${item.name}รออยู่ที่สถานี${station?.name} วิ่งอีก ${kmLeft(left)} กม. ก็ถึงแล้ว${sound}` });
+      // ของที่ปลดล็อกรออยู่ตามสถานีเฉพาะเส้นแรก เส้นอื่นบอกแค่ระยะรวม
+      const station = isFirstTrip(trip) && STATIONS.find((s) => s.km === item.unlockAt);
+      tell({
+        text: station
+          ? `🔒 แบบ${item.name}รออยู่ที่สถานี${station.name} วิ่งอีก ${kmLeft(left)} กม. ก็ถึงแล้ว${sound}`
+          : `🔒 แบบ${item.name}ยังล็อกอยู่ วิ่งอีก ${kmLeft(left)} กม. ก็ได้แล้ว${sound}`,
+      });
     },
-    [total],
+    [total, trip],
   );
 
   const pan = useMemo(() => {
@@ -590,7 +595,12 @@ function Editor({ run, runs, onBack, old, oldPhoto, onRestart }: Props & { old: 
   };
 
   const saved = <Text style={[styles.small, styles.tip]}>✅ เซฟรอบนี้แล้ว กลับมาทำรูปอีกกี่ใบก็ได้</Text>;
-  const arrival = arrived && <Text style={styles.arrived}>🎉 ขบวนรถด่วนถึงสถานี{arrived.name}แล้ว{sound}</Text>;
+  const arrival = arrived && (
+    <Text style={styles.arrived}>
+      🎉 ขบวนรถด่วนถึงสถานี{arrived.name}แล้ว{sound}
+      {arrived.name === trip.to && ' สุดเส้นทางแล้ว ไปเลือกเส้นใหม่กัน 🎫'}
+    </Text>
+  );
   const hint = (photo || decorating) && (
     <Text style={[styles.small, styles.tip]}>
       {!decorating ? 'ลากเพื่อขยับรูป กางสองนิ้วเพื่อซูม 🐾' : photo ? 'ลากได้ทั้งสติกเกอร์และรูป กางสองนิ้วเพื่อซูมรูป 🐾' : `ลากสติกเกอร์ไปแปะตรงไหนก็ได้${sound} 🐾`}

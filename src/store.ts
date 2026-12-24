@@ -1,15 +1,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isRun } from './backup';
 import { packPoints, unpackPoints } from './pointPack';
+import { FIRST_TRIP, isTrip, notAhead, type Trip } from './journey';
 import type { Point, Run, Track } from './track';
+import { isStepLength } from './steps';
 
-export type Draft = { startedAt: number; activeMs: number; track: Track };
+// indoor กับ steps มีเฉพาะรอบบนลู่วิ่ง
+export type Draft = { startedAt: number; activeMs: number; track: Track; indoor?: true; steps?: number };
+
+/** indoor: ครั้งล่าสุดเลือกลู่วิ่ง · step: ก้าวละกี่เมตร จำจากระยะที่ลู่เคยบอก */
+export type Treadmill = { indoor: boolean; step?: number };
 
 const RUN = 'calico:run:';
 const DRAFT = 'calico:draft';
 const SPARE = 'calico:spare';
 const FEEDBACK = 'calico:feedback';
 const FEEDBACK_DRAFT = 'calico:feedback-draft';
+const TREADMILL = 'calico:treadmill';
+const TRIP = 'calico:trip';
 
 export type Feedback = { t: number; text: string };
 
@@ -17,8 +25,11 @@ const numbers = (...values: unknown[]) => values.every(Number.isFinite);
 const isPoints = (v: any): v is Point[] =>
   Array.isArray(v) && v.every((p) => numbers(p?.lat, p?.lng, p?.t));
 const isDraft = (v: any): v is Draft =>
-  numbers(v?.startedAt, v?.activeMs, v?.track?.distance, v?.track?.since, v?.track?.seenAt, v?.track?.lostMs) &&
+  numbers(v?.startedAt, v?.activeMs, v?.track?.distance, v?.track?.since, v?.track?.seenAt, v?.track?.lostMs, v?.steps ?? 0) &&
   isPoints(v.track.points);
+
+const isTreadmill = (v: any): v is Treadmill =>
+  typeof v?.indoor === 'boolean' && (v.step === undefined || isStepLength(v.step));
 
 const isFeedback = (v: any): v is Feedback => numbers(v?.t) && typeof v.text === 'string';
 
@@ -63,6 +74,21 @@ export const loadDraft = async () => parse(await AsyncStorage.getItem(DRAFT), is
 export const saveDraft = (d: Draft) => AsyncStorage.setItem(DRAFT, JSON.stringify(d));
 
 export const clearDraft = () => AsyncStorage.removeItem(DRAFT);
+
+export const loadTreadmill = async (): Promise<Treadmill> =>
+  parse(await AsyncStorage.getItem(TREADMILL), isTreadmill) ?? { indoor: false };
+
+export const saveTreadmill = (t: Treadmill) => AsyncStorage.setItem(TREADMILL, JSON.stringify(t));
+
+export async function loadTrip() {
+  const stored = parse(await AsyncStorage.getItem(TRIP), isTrip) ?? FIRST_TRIP;
+  const trip = notAhead(stored, Date.now());
+  // บันทึกไม่ได้ก็ใช้เส้นนี้ไปก่อน เปิดครั้งหน้าค่อยแก้ใหม่
+  if (trip !== stored) await saveTrip(trip).catch(() => {});
+  return trip;
+}
+
+export const saveTrip = (trip: Trip) => AsyncStorage.setItem(TRIP, JSON.stringify(trip));
 
 export const loadFeedback = async () =>
   (parse(await AsyncStorage.getItem(FEEDBACK), Array.isArray) ?? []).filter(isFeedback).slice(0, 50);

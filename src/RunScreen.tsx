@@ -12,11 +12,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Button } from './Button';
+import { DistanceQuestion } from './DistanceQuestion';
 import { COLUMN, useLayout } from './layout';
 import { log } from './log';
 import { Patch } from './Patches';
-import { saveDraft, type Draft } from './store';
+import { loadTreadmill, saveDraft, saveTreadmill, type Draft, type Treadmill } from './store';
 import { mood, pet, sound } from './pets';
+import { learnStepLength, STEP_LENGTH } from './steps';
 import { color, font } from './theme';
 import {
   addFix,
@@ -32,6 +35,7 @@ import {
   type Fix,
   type Run,
 } from './track';
+import { useStepSensor } from './useStepSensor';
 
 // resumedAt เป็น null ตอนพัก
 type Session = Draft & { resumedAt: number | null };
@@ -44,7 +48,8 @@ const elapsed = (s: Session, now: number) =>
 
 function keepDraft(s: Session) {
   // เก็บร่างไม่ได้ก็ยังวิ่งต่อได้ รอบถัดไปลองใหม่เอง และตอนจบยังบันทึกจากในหน้านี้
-  saveDraft({ startedAt: s.startedAt, activeMs: elapsed(s, Date.now()), track: s.track }).catch(() => {});
+  const { startedAt, track, indoor, steps } = s;
+  saveDraft({ startedAt, activeMs: elapsed(s, Date.now()), track, indoor, steps }).catch(() => {});
 }
 
 export function RunScreen({
@@ -59,7 +64,12 @@ export function RunScreen({
   const { width, height, wide, short } = useLayout();
   const [heroRoom, setHeroRoom] = useState(Infinity);
   const insets = useSafeAreaInsets();
-  const [permission, askPermission] = Location.useForegroundPermissions({ request: true });
+  const [session, setSession] = useState<Session | null>(draft && { ...draft, resumedAt: null });
+  const [treadmill, setTreadmill] = useState<Treadmill | null>(null);
+  // undefined คือยังอ่านไม่เสร็จว่าครั้งก่อนเลือกอะไร ห้ามถามตำแหน่งก่อนรู้
+  const indoor = session ? session.indoor === true : treadmill?.indoor;
+  const outdoor = indoor === false;
+  const [permission, askPermission] = Location.useForegroundPermissions({ get: outdoor, request: outdoor });
   // เพิ่มค่านี้เพื่อเปิด GPS และขอไม่ให้จอดับใหม่ทั้งคู่
   const [watchRound, setWatchRound] = useState(0);
   // Safari เลิกล็อกจอทุกครั้งที่สลับแอป และไม่ขอคืนให้ จึงเปลี่ยน tag เพื่อขอใหม่
@@ -68,13 +78,27 @@ export function RunScreen({
   // Safari จำการปฏิเสธไว้จนกว่าจะโหลดหน้าใหม่ ทั้งที่ permission อาจบอกว่าอนุญาตแล้ว
   const [blocked, setBlocked] = useState(false);
   const [gps, setGps] = useState<{ accuracy: number | null; usable: boolean } | null>(null);
-  const [session, setSession] = useState<Session | null>(draft && { ...draft, resumedAt: null });
   const [now, setNow] = useState(Date.now);
-  const [notice, setNotice] = useState<'empty' | 'discard' | null>(null);
+  const [notice, setNotice] = useState<'empty' | 'discard' | 'distance' | null>(null);
+  const [cadence, setCadence] = useState(0);
+  const sensor = useStepSensor((beat) => {
+    const t = Date.now();
+    const meters = beat.steps * (treadmill?.step ?? STEP_LENGTH);
+    setCadence(beat.cadence);
+    setSession((s) => {
+      if (!s) return s;
+      const track = pauseTrack(s.track, t); // เงียบไปนานแค่ไหนก่อนก้าวนี้
+      return { ...s, steps: (s.steps ?? 0) + beat.steps, track: { ...track, distance: track.distance + meters, seenAt: t } };
+    });
+  });
 
   const granted = permission?.status === Location.PermissionStatus.GRANTED;
-  const denied = blocked || permission?.status === Location.PermissionStatus.DENIED;
+  const denied = outdoor && (blocked || permission?.status === Location.PermissionStatus.DENIED);
   const running = session !== null && session.resumedAt !== null;
+
+  useEffect(() => {
+    loadTreadmill().then(setTreadmill, () => setTreadmill({ indoor: false }));
+  }, []);
 
   useEffect(() => {
     if (denied) log('ไม่ได้รับอนุญาตตำแหน่ง');
@@ -84,23 +108,23 @@ export function RunScreen({
   const silent = session && running ? now - session.track.seenAt > LOST_AFTER_MS : null;
   const wasSilent = useRef(false);
   useEffect(() => {
-    if (silent === true && !wasSilent.current) log('สัญญาณ GPS หาย');
-    if (silent === false && wasSilent.current) log('สัญญาณ GPS กลับมา');
+    if (silent === true && !wasSilent.current) log(indoor ? 'ไม่ได้ยินก้าว' : 'สัญญาณ GPS หาย');
+    if (silent === false && wasSilent.current) log(indoor ? 'ได้ยินก้าวอีกครั้ง' : 'สัญญาณ GPS กลับมา');
     wasSilent.current = silent === true;
-  }, [silent]);
+  }, [silent, indoor]);
 
   useEffect(() => {
     // ผู้ใช้อาจเพิ่งกลับมาจากการเปิดสิทธิ์ในการตั้งค่า
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
-      askPermission();
+      if (outdoor) askPermission();
       setWatchRound((n) => n + 1);
     });
     return () => sub.remove();
-  }, [askPermission]);
+  }, [askPermission, outdoor]);
 
   useEffect(() => {
-    if (!granted) return;
+    if (!granted || !outdoor) return;
     let closed = false;
     let watch: Location.LocationSubscription | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -147,7 +171,7 @@ export function RunScreen({
       clearTimeout(retry);
       watch?.remove();
     };
-  }, [granted, watchRound]);
+  }, [granted, outdoor, watchRound]);
 
   const latest = useRef(session);
   useEffect(() => {
@@ -172,9 +196,18 @@ export function RunScreen({
     };
   }, [running]);
 
+  function choose(next: boolean) {
+    const choice = { ...treadmill, indoor: next };
+    setTreadmill(choice);
+    setGps(null);
+    saveTreadmill(choice).catch(() => {}); // จำไม่ได้ก็แค่ต้องเลือกใหม่รอบหน้า
+  }
+
   function go() {
     const t = Date.now();
-    log(session ? 'วิ่งต่อ' : 'เริ่มวิ่ง');
+    log(session ? 'วิ่งต่อ' : 'เริ่มวิ่ง', indoor ? 'ลู่วิ่ง' : '');
+    if (indoor) sensor.start();
+    setCadence(0);
     setNow(t);
     setNotice(null);
     // ถ้าพักนาน iOS อาจหยุดส่งตำแหน่งไปเอง จึงเปิดใหม่ทุกครั้งที่ออกวิ่ง
@@ -182,18 +215,23 @@ export function RunScreen({
     setSession((s) =>
       s
         ? { ...s, resumedAt: t, track: resumeTrack(s.track, t) }
-        : { startedAt: t, activeMs: 0, resumedAt: t, track: startTrack(t) },
+        : { startedAt: t, activeMs: 0, resumedAt: t, track: startTrack(t), ...(indoor && { indoor, steps: 0 }) },
     );
   }
 
   function pause() {
     const t = Date.now();
     log('พัก');
+    sensor.stop();
     setSession((s) => s && { ...s, activeMs: elapsed(s, t), resumedAt: null, track: pauseTrack(s.track, t) });
   }
 
   function finish() {
     if (!session) return;
+    if (session.indoor) {
+      setNotice('distance');
+      return;
+    }
     const { startedAt, activeMs, track } = session;
     if (track.distance === 0) {
       setNotice('empty');
@@ -201,6 +239,16 @@ export function RunScreen({
     }
     const { distance, lostMs, points } = track;
     onFinish({ id: String(startedAt), startedAt, distance, activeMs, lostMs, points });
+  }
+
+  function finishIndoor(meters: number) {
+    if (!session) return;
+    const { startedAt, activeMs, track } = session;
+    const { distance, lostMs } = track;
+    const steps = Math.round(session.steps ?? 0);
+    const step = learnStepLength(meters, steps, activeMs, lostMs);
+    if (step && meters !== distance) saveTreadmill({ indoor: true, step }).catch(() => {});
+    onFinish({ id: String(startedAt), startedAt, distance: meters, activeMs, lostMs, points: [], indoor: true, ...(steps > 0 && { steps }) });
   }
 
   function discard() {
@@ -213,20 +261,33 @@ export function RunScreen({
   const activeMs = session ? elapsed(session, now) : 0;
   const km = Math.floor(distance / 1000);
   const kmText = formatKm(distance);
-  const times = [
+  const steps = Math.round(session?.steps ?? 0);
+  const stepping = running && cadence > 0 && now - session.track.seenAt < 3000;
+  const labels = ['เวลา', ...(indoor ? ['ก้าว', 'ก้าว\nต่อนาที'] : ['ตอนนี้\nนาที/กม.', 'เฉลี่ย\nนาที/กม.'])];
+  const values = [
     formatTime(activeMs),
-    formatPace(running ? recentPace(session.track.points, now) : null),
-    formatPace(pace(distance, activeMs)),
+    ...(indoor
+      ? [steps.toLocaleString('th-TH'), stepping ? String(Math.round(cadence)) : '--']
+      : [formatPace(running ? recentPace(session.track.points, now) : null), formatPace(pace(distance, activeMs))]),
   ];
   const room = short ? width - insets.left - insets.right - SIDE : width;
   // วัดแล้ว 99.99 กว้าง 2.25 เท่าของขนาดตัวอักษร ครบร้อยโลกว้างขึ้นอีกครึ่งเท่า
   const heroMax = Math.min((room - 32) / (kmText.length > 5 ? 2.78 : 2.25), short ? height : height * (wide ? 0.36 : 0.26));
   // ตัวเลขได้ที่ก่อนรอยเปรอะเสมอ และหดเองเมื่อข้อความข้างล่างยาว ปุ่มหลักจึงไม่ถูกดันตกจอ
   const heroSize = Math.min(heroMax, heroRoom);
-  const statSize = Math.min(44, (room - 48) / (0.46 * times.join('').length));
+  // เผื่อจังหวะก้าวไว้สามหลักเสมอ ตอนยังเป็น -- ตัวเลขข้าง ๆ จะได้ไม่ล้นช่องและไม่เปลี่ยนขนาด
+  const letters = indoor ? values[0].length + values[1].length + 3 : values.join('').length;
+  const statSize = Math.min(44, (room - 48) / (0.46 * letters));
 
   let status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose}`;
-  if (denied && Platform.OS === 'web')
+  if (indoor === undefined) status = '';
+  else if (indoor && !running) status = session ? '' : `ถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้ ${mood.hi}\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`;
+  else if (indoor && sensor.state === 'blocked')
+    status = `${mood.shock} ยังไม่ได้อนุญาต เลยนับก้าวไม่ได้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ\nอยากให้นับก้าว ปิดแอปแล้วเปิดใหม่`;
+  else if (indoor && sensor.state === 'missing')
+    status = `${mood.shock} เครื่องยังไม่ส่งแรงสั่นมาให้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ${sound}`;
+  else if (indoor) status = silent ? `${mood.nose} ไม่ได้ยินก้าวเลย วางบนลู่แล้วนับไม่ได้\nถือไว้หรือใส่กระเป๋าติดตัวนะ${sound}` : '';
+  else if (denied && Platform.OS === 'web')
     status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เปิดที่ การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari แล้วกดโหลดใหม่`;
   else if (denied) status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ${sound}`;
   else if (notice === 'empty') status = `ยังไม่ได้ออกก้าวเลย ${mood.laugh} จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้`;
@@ -241,13 +302,15 @@ export function RunScreen({
     draft && session?.track === draft.track
       ? `😴 รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} หยุดนับอยู่`
       : '';
-  const lost = `สัญญาณหายไปรวม ${formatTime(lostMs)} ระยะอาจน้อยกว่าจริง`;
+  const lost = `${indoor ? 'ไม่ได้ยินก้าว' : 'สัญญาณหายไป'}รวม ${formatTime(lostMs)} ระยะอาจน้อยกว่าจริง`;
 
   // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว เหลือที่ให้ข้อความสถานะ
   const keepOn = (height >= 620 || running || (!session && !denied)) && (
-    <Text style={styles.keepOn}>👀 เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับระยะ</Text>
+    <Text style={styles.keepOn}>👀 เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}</Text>
   );
-  const notes = [unfinished, status, lostMs > 0 && lost].filter(Boolean).join('\n');
+  const notes = [unfinished, status, lostMs > 0 && (outdoor || (steps > 0 && !silent)) && lost].filter(Boolean).join('\n');
+
+  if (notice === 'distance') return <DistanceQuestion meters={distance} steps={steps} onSave={finishIndoor} onBack={() => setNotice(null)} />;
 
   return (
     <View
@@ -273,13 +336,13 @@ export function RunScreen({
             {kmText}
           </Text>
           <Text allowFontScaling={false} style={styles.heroUnit}>
-            กิโลเมตร
+            กิโลเมตร{indoor && 'โดยประมาณ'}
           </Text>
         </View>
         <View style={styles.stats}>
-          <Stat value={times[0]} size={statSize} label="เวลา" />
-          <Stat value={times[1]} size={statSize} label={'ตอนนี้\nนาที/กม.'} />
-          <Stat value={times[2]} size={statSize} label={'เฉลี่ย\nนาที/กม.'} />
+          {labels.map((label, i) => (
+            <Stat key={label} value={values[i]} size={statSize} label={label} />
+          ))}
         </View>
         {!short && <Smudges km={km} band={1} />}
       </ScrollView>
@@ -298,14 +361,24 @@ export function RunScreen({
         )}
         {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
         <View style={[styles.side, short && styles.wrap]}>
-          {!session && <Button label="กลับหน้าแรก" emoji="🏠" kind="soft" onPress={onExit} />}
+          {!session && (
+            <>
+              <Button label="กลับหน้าแรก" emoji="🏠" kind="soft" icon onPress={onExit} />
+              {indoor !== undefined && (
+                <View role="group" aria-label="วิ่งที่ไหน" style={styles.places}>
+                  <Place label="วิ่งข้างนอก" emoji="🌳" selected={!indoor} onPress={() => choose(false)} />
+                  <Place label="ลู่วิ่ง" emoji="🏃" selected={indoor} onPress={() => choose(true)} />
+                </View>
+              )}
+            </>
+          )}
           {session && !running && notice !== 'discard' && (
             <>
               <Button
                 label="ทิ้งรอบนี้"
                 emoji="🗑️"
                 kind="soft"
-                onPress={() => (distance > 0 ? setNotice('discard') : discard())}
+                onPress={() => (distance > 0 || indoor ? setNotice('discard') : discard())}
               />
               <Button label="จบการวิ่ง" emoji="🏁" kind="dark" onPress={finish} />
             </>
@@ -313,7 +386,7 @@ export function RunScreen({
           {notice === 'discard' && (
             <>
               <Text style={[styles.question, short && styles.questionShort]}>
-                {mood.shock} ทิ้ง {formatKm(distance)} กม. เลยไหม{'\n'}เอากลับไม่ได้นะ{sound}
+                {mood.shock} ทิ้ง{indoor ? `รอบ ${formatTime(activeMs)} ` : ` ${formatKm(distance)} กม. `}เลยไหม{'\n'}เอากลับไม่ได้นะ{sound}
               </Text>
               <Button label="ทิ้งเลย" emoji="🗑️" kind="dark" onPress={discard} />
             </>
@@ -329,7 +402,7 @@ export function RunScreen({
           ) : denied ? (
             <Button label="เปิดการตั้งค่า" emoji="⚙️" onPress={() => Linking.openSettings()} />
           ) : (
-            <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!granted} />
+            <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!indoor && !granted} />
           )}
         </View>
       </View>
@@ -348,30 +421,18 @@ function Stat({ value, size, label }: { value: string; size: number; label: stri
   );
 }
 
-function Button({
-  label,
-  emoji,
-  onPress,
-  kind = 'main',
-  disabled = false,
-}: {
-  label: string;
-  emoji: string;
-  onPress(): void;
-  kind?: 'main' | 'dark' | 'soft';
-  disabled?: boolean;
-}) {
+function Place({ label, emoji, selected, onPress }: { label: string; emoji: string; selected: boolean; onPress(): void }) {
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.button, styles[kind], (pressed || disabled) && styles.dim]}
+      accessibilityState={{ selected }}
+      aria-pressed={selected}
+      style={[styles.place, selected && { backgroundColor: color.soot }]}
     >
-      <Text style={[styles.buttonText, kind === 'main' && styles.mainText, kind === 'dark' && styles.darkText]}>
-        {label} {emoji}
-      </Text>
+      <Text style={styles.placeEmoji}>{emoji}</Text>
+      <Text style={[styles.placeText, selected && { color: color.fur }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -479,18 +540,8 @@ const styles = StyleSheet.create({
   questionShort: { flexBasis: '100%', textAlign: 'center' },
   bottom: { flexDirection: 'row', height: 76, marginTop: 12, paddingHorizontal: 20 },
   bottomShort: { height: 64, marginTop: 8 },
-  button: {
-    flex: 1,
-    minHeight: 56,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  main: { backgroundColor: color.ginger },
-  dark: { backgroundColor: color.soot },
-  soft: { backgroundColor: color.padSoft },
-  dim: { opacity: 0.5 },
-  buttonText: { fontFamily: font.textBold, fontSize: 18, lineHeight: 28, color: color.soot },
-  mainText: { fontSize: 28, lineHeight: 44 },
-  darkText: { color: color.fur },
+  places: { flex: 1, flexDirection: 'row', borderRadius: 20, backgroundColor: color.padSoft },
+  place: { flex: 1, minHeight: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  placeEmoji: { fontSize: 15, lineHeight: 20 },
+  placeText: { fontFamily: font.textBold, fontSize: 15, lineHeight: 24, color: color.soot },
 });

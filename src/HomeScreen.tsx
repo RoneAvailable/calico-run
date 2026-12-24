@@ -168,7 +168,7 @@ function RunRow({
 
   function askDelete() {
     const title = `ลบรอบวันที่ ${date} ไหม${sound} ${mood.shock}`;
-    const detail = 'ลบแล้วเอากลับมาไม่ได้ การ์ดที่แต่งไว้ของรอบนี้ก็หายด้วย และขบวนรถด่วนจะถอยกลับตามระยะที่หายไปนะ';
+    const detail = 'ลบแล้วเอากลับมาไม่ได้ การ์ดที่แต่งไว้ของรอบนี้ก็หายด้วย และระยะวิ่งรวมจะลดลงนะ';
     if (Platform.OS === 'web') {
       if (window.confirm(`${title}\n${detail}`)) onDelete(run);
       return;
@@ -199,6 +199,11 @@ function RunRow({
                 strokeLinejoin="round"
               />
             </Svg>
+          )}
+          {run.indoor && (
+            <Text style={styles.indoor}>
+              ลู่วิ่ง{run.steps ? <Text style={styles.steps}>{`\n${run.steps.toLocaleString('th-TH')} ก้าว`}</Text> : ''}
+            </Text>
           )}
         </View>
         <View style={styles.details}>
@@ -306,6 +311,8 @@ const styles = StyleSheet.create({
   },
   open: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 },
   route: { width: 68, height: 68, borderRadius: 18, backgroundColor: color.padSoft },
+  indoor: { margin: 'auto', textAlign: 'center', fontFamily: font.textMed, fontSize: 15, lineHeight: 22, color: color.soot },
+  steps: { fontSize: 12 },
   details: { flex: 1 },
   small: { fontFamily: font.text, fontSize: 15, lineHeight: 24, color: color.ash },
   km: { fontFamily: font.numItalic, fontSize: 36, lineHeight: 42 },

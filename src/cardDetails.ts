@@ -36,10 +36,12 @@ export function localInput(ms: number) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
-/** เหลือแค่เครื่องหมายลบกับเลขสองหลัก คีย์บอร์ดไทยพิมพ์เลขไทยได้ด้วย จึงแปลงให้ */
+/** คีย์บอร์ดไทยพิมพ์เลขไทยได้ด้วย จึงแปลงให้ */
+export const arabic = (text: string) => text.replace(/[๐-๙]/g, (n) => String(n.charCodeAt(0) - 0x0e50));
+
+/** เหลือแค่เครื่องหมายลบกับเลขสองหลัก */
 export const cleanTemp = (text: string) =>
-  text
-    .replace(/[๐-๙]/g, (n) => String(n.charCodeAt(0) - 0x0e50))
+  arabic(text)
     .replace(/[^\d-]/g, '')
     .match(/^-?\d{0,2}/)![0];
 

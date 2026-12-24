@@ -1,7 +1,9 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { progress, reached, STATIONS } from './journey.ts';
+import { arrivedBy, FIRST_TRIP, isFirstTrip, isTrip, notAhead, progress, reached, STATIONS, tripMeters, type Trip } from './journey.ts';
+import { findPlaces, LINES, provinceOf, route } from './railway.ts';
+import type { Run } from './track.ts';
 
 const names = (before: number, after: number) => reached(before, after).map((s) => s.name);
 
@@ -30,4 +32,120 @@ test('รอบเดียวผ่านหลายสถานีได้�
   assert.deepEqual(names(0, 4800), ['สามเสน']);
   assert.deepEqual(names(4800, 7000), []);
   assert.deepEqual(names(751_400, 900_000), []);
+});
+
+const PLACES = LINES.flatMap(({ tracks }) => tracks.flat()).filter((s) => s.province);
+const kmOf = (from: string, to: string) => route(from, to).at(-1)!.km;
+
+test('ระยะจากกรุงเทพตรงกับที่ประกาศไว้ และขากลับเท่าขาไป', () => {
+  for (const [to, km] of [
+    ['เชียงใหม่', 751],
+    ['หนองคาย', 621],
+    ['อุบลราชธานี', 575],
+    ['ชุมทางหาดใหญ่', 945],
+    ['สุไหงโก-ลก', 1159],
+    ['ตรัง', 845],
+    ['นครศรีธรรมราช', 832],
+    ['กาญจนบุรี', 133],
+    ['อรัญประเทศ', 255],
+  ] as const)
+    assert.equal(Math.round(kmOf('กรุงเทพ', to)), km, to);
+  for (const a of PLACES)
+    for (const b of PLACES) {
+      if (a.name === b.name) continue;
+      const there = route(a.name, b.name);
+      const back = route(b.name, a.name);
+      assert.equal(there.at(-1)!.km, back.at(-1)!.km, `${a.name} ${b.name}`);
+      assert.equal(there[0].km, 0);
+      there.forEach((s, i) => assert.ok(i === 0 || s.km > there[i - 1].km, `${a.name} ${b.name} ${s.name}`));
+    }
+});
+
+test('เปลี่ยนสายที่ชุมทางจริง', () => {
+  const stops = (from: string, to: string) => route(from, to).map((s) => s.name);
+  const north = stops('นครสวรรค์', 'ขอนแก่น');
+  assert.deepEqual(north, ['นครสวรรค์', 'ลพบุรี', 'ชุมทางบ้านภาชี', 'สระบุรี', 'ชุมทางแก่งคอย', 'นครราชสีมา', 'ชุมทางถนนจิระ', 'ชุมทางบัวใหญ่', 'ขอนแก่น']);
+  assert.equal(kmOf('นครสวรรค์', 'ขอนแก่น'), 515.8);
+  const south = stops('เชียงใหม่', 'ชุมทางหาดใหญ่');
+  assert.ok(south.includes('ชุมทางบางซื่อ') && south.includes('ชุมทางตลิ่งชัน') && !south.includes('กรุงเทพ'), south.join());
+  assert.deepEqual(stops('ตรัง', 'นครศรีธรรมราช'), ['ตรัง', 'ชุมทางทุ่งสง', 'ชุมทางเขาชุมทอง', 'นครศรีธรรมราช']);
+  assert.ok(stops('อยุธยา', 'ชลบุรี').join().includes('กรุงเทพ,ชุมทางฉะเชิงเทรา,ชลบุรี'));
+});
+
+test('ชัยภูมิไปได้สองทาง เลือกทางที่สั้นกว่าเสมอ', () => {
+  assert.deepEqual(route('ขอนแก่น', 'จัตุรัส').map((s) => s.name), ['ขอนแก่น', 'ชุมทางบัวใหญ่', 'จัตุรัส']);
+  assert.equal(kmOf('กรุงเทพ', 'จัตุรัส'), 310.2);
+});
+
+test('ค่าตั้งต้นยังเป็นเส้นเดิมทุกสถานี', () => {
+  assert.equal(route(FIRST_TRIP.from, FIRST_TRIP.to), STATIONS);
+  assert.equal(STATIONS.length, 15);
+  assert.ok(isTrip(FIRST_TRIP) && isFirstTrip(FIRST_TRIP));
+  // เลือกเส้นเดิมใหม่ทีหลัง ระยะเริ่มที่ศูนย์ ของที่ปลดล็อกจึงไม่ตรงสถานีแล้ว
+  assert.equal(isFirstTrip({ ...FIRST_TRIP, since: 5 }), false);
+});
+
+const run = (startedAt: number, km: number): Run => ({ id: String(startedAt), startedAt, distance: km * 1000, activeMs: 1, lostMs: 0, points: [] });
+
+test('เส้นใหม่นับเฉพาะรอบที่เริ่มหลังจากเลือก', () => {
+  const runs = [run(300, 4), run(200, 3), run(100, 50)];
+  const trip: Trip = { from: 'เชียงใหม่', to: 'ชุมทางหาดใหญ่', since: 200 };
+  assert.equal(tripMeters(runs, FIRST_TRIP), 57_000);
+  assert.equal(tripMeters(runs, trip), 7000);
+  assert.equal(tripMeters(runs, { ...trip, since: 301 }), 0);
+  assert.equal(progress(tripMeters(runs, trip), route(trip.from, trip.to)).next?.name, 'ลำพูน');
+});
+
+test('รอบที่พาถึงสถานีพูดถึงเส้นที่เลือก และถึงปลายทางได้', () => {
+  const trip: Trip = { from: 'บ้านปากพลี', to: 'ปราจีนบุรี', since: 200 };
+  const runs = [run(400, 9), run(300, 40), run(200, 4.3), run(100, 50)];
+  assert.equal(arrivedBy(runs[3], runs, trip), undefined);
+  assert.equal(arrivedBy(runs[2], runs, trip), undefined);
+  assert.equal(arrivedBy(runs[1], runs, trip)?.name, 'ปราจีนบุรี');
+  assert.equal(arrivedBy(runs[0], runs, trip), undefined);
+  const stations = route(trip.from, trip.to);
+  assert.deepEqual(progress(tripMeters(runs, trip), stations), { at: stations.at(-1), next: null, toNext: 0, ratio: 1 });
+  assert.equal(arrivedBy(runs[3], runs, FIRST_TRIP)?.name, 'รังสิต');
+});
+
+test('ข้อมูลเส้นทางที่เสียหายไม่ผ่าน', () => {
+  const good = { from: 'ขอนแก่น', to: 'ตรัง', since: 1 };
+  assert.ok(isTrip(good));
+  for (const bad of [
+    null,
+    'ขอนแก่น',
+    [],
+    {},
+    { ...good, from: 'ลอนดอน' },
+    { ...good, to: undefined },
+    { ...good, to: 'ชุมทางบ้านภาชี' }, // ผ่านได้แต่เลือกเป็นปลายทางไม่ได้
+    { ...good, to: 'ขอนแก่น' },
+    { from: 'ชุมทางหาดใหญ่', to: 'ปาดังเบซาร์', since: '1' },
+    { ...good, since: null },
+  ])
+    assert.equal(isTrip(bad), false, JSON.stringify(bad));
+  assert.equal(isTrip({ from: 'ชุมทางหาดใหญ่', to: 'ปาดังเบซาร์', since: 1 }), false, 'สงขลาไปสงขลา');
+});
+
+test('เลือกเส้นตอนนาฬิกาเดินเร็ว แล้วตั้งกลับ รอบใหม่ยังนับ', () => {
+  const trip: Trip = { from: 'ปราจีนบุรี', to: 'บ้านปากพลี', since: 900 };
+  assert.equal(tripMeters([run(600, 5)], notAhead(trip, 500)), 5000);
+  assert.equal(tripMeters([run(600, 5)], notAhead({ ...trip, since: 1e300 }, 500)), 5000);
+  for (const now of [900, 901]) assert.equal(notAhead(trip, now), trip);
+});
+
+test('ค้นหาด้วยชื่อเต็ม ชื่อย่อ หรือมีคำว่าจังหวัดนำหน้าก็เจอ', () => {
+  const find = (query: string) => findPlaces(query).flatMap(({ places }) => places.map((s) => s.name));
+  for (const query of ['กรุงเทพมหานคร', 'กรุงเทพฯ', 'กทม.', 'กทม', 'จังหวัดกรุงเทพมหานคร']) assert.deepEqual(find(query), ['กรุงเทพ'], query);
+  for (const query of ['จังหวัดขอนแก่น', 'จังหวัด ขอนแก่น', 'จ.ขอนแก่น', ' ขอนแก่น ']) assert.deepEqual(find(query), ['ขอนแก่น'], query);
+  assert.deepEqual(find('โคราช'), ['นครราชสีมา']);
+  assert.deepEqual(find('ภูเก็ต'), []);
+  assert.equal(find('').length, PLACES.length);
+});
+
+test('ทุกจังหวัดที่มีรถไฟมีสถานีให้เลือก และไปถึงกันได้หมด', () => {
+  const provinces = new Set(PLACES.map((s) => s.province));
+  assert.equal(provinces.size, 43); // มีสถานี 46 จังหวัด หักสมุทรสาครกับสมุทรสงครามที่รางไม่ต่อกับสายอื่น และระยองที่มีแต่รถสินค้า
+  for (const { name } of PLACES) assert.equal(route('เชียงใหม่', name).at(-1)!.name, name);
+  assert.equal(provinceOf('ชุมทางบ้านภาชี'), undefined);
 });
