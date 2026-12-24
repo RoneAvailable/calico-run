@@ -14,7 +14,7 @@ import { loadLibrary, removeCard, tidyCards } from './src/cardStore';
 import { FeedbackScreen } from './src/FeedbackScreen';
 import { GuideScreen } from './src/GuideScreen';
 import { HomeScreen } from './src/HomeScreen';
-import { FIRST_TRIP, type Trip } from './src/journey';
+import { FIRST_TRIP, totalOf, type Trip } from './src/journey';
 import { JourneyScreen } from './src/JourneyScreen';
 import { log } from './src/log';
 import { keepApp, keepFile } from './src/offlineFiles';
@@ -27,12 +27,15 @@ import { FACES } from './src/stickers';
 import {
   clearDraft,
   deleteRun,
+  finishRun,
   freeRoom,
   holdRoom,
+  loadBest,
   loadDraft,
   loadFeedbackDraft,
   loadRuns,
   loadTrip,
+  raiseBest,
   saveFeedbackDraft,
   saveRun,
   saveTrip,
@@ -114,6 +117,9 @@ async function loadFonts() {
 export default function App() {
   const [fontsReady, setFontsReady] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
+  // เมตรที่เคยวิ่งมาทั้งหมด ใช้ปลดล็อกแบบการ์ดเท่านั้น ลบรอบแล้วไม่ลด แบบที่ได้แล้วจึงไม่กลับไปล็อก
+  const [best, setBest] = useState(0);
+  if (totalOf(runs) > best) setBest(totalOf(runs));
   const [trip, setTrip] = useState(FIRST_TRIP);
   const [screen, setScreen] = useState<Screen | null>(null);
   // ข้อความที่ยังไม่ส่งเก็บไว้ตรงนี้ สลับแท็บแล้วจะได้ไม่หาย
@@ -132,10 +138,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    Promise.all([loadRuns(), loadDraft()]).then(
-      ([saved, draft]) => {
+    Promise.all([loadRuns(), loadDraft(), loadBest().catch(() => 0)]).then(
+      ([saved, draft, best]) => {
         if (draft) log('กู้รอบที่ค้างไว้');
         setRuns(saved);
+        setBest(best);
         setScreen(draft ? { name: 'run', draft } : { name: 'home' });
       },
       (error) => {
@@ -145,6 +152,11 @@ export default function App() {
       },
     );
   }, []);
+
+  useEffect(() => {
+    // ผูกกับ runs ด้วย ที่เต็มจนเขียนไม่ได้ ลบรอบแล้วมีที่ว่างก็ได้เขียนใหม่
+    if (best) raiseBest(best).catch(() => {});
+  }, [best, runs]);
 
   useEffect(() => {
     // Safari อาจโหลดหน้าใหม่เองหลังสลับแอป ข้อความที่พิมพ์ค้างจึงเก็บลงเครื่องด้วย
@@ -178,7 +190,7 @@ export default function App() {
 
   async function finish(run: Run) {
     try {
-      await saveRun(run);
+      await finishRun(run);
     } catch (error) {
       log('บันทึกรอบไม่สำเร็จ', error);
       tell(`${mood.cry} บันทึกไม่สำเร็จ รอบนี้ยังไม่หายไปไหน ลองกดจบการวิ่งอีกครั้งนะ`);
@@ -189,6 +201,8 @@ export default function App() {
     log('จบการวิ่ง', `${run.indoor ? `ลู่วิ่ง ${run.steps ?? 0} ก้าว` : `${Math.round(run.distance)} ม.`} · วิ่ง ${seconds(run.activeMs)} วิ · สัญญาณหาย ${seconds(run.lostMs)} วิ`);
     // ถ้าลบร่างไม่ได้ เปิดแอปครั้งหน้าจะเจอรอบเดิม กดจบซ้ำก็ทับ id เดิม ไม่เกิดรายการซ้ำ
     await clearDraft().catch(() => {});
+    const again = runs.find((r) => r.id === run.id); // จบซ้ำรอบเดิม นับเฉพาะที่วิ่งเพิ่ม
+    setBest(best + Math.max(0, run.distance - (again?.distance ?? 0)));
     setRuns((all) => [run, ...all.filter((r) => r.id !== run.id)]);
     // เก็บลงเครื่องแล้ว ค้างหน้าวิ่งไว้ให้เห็นน้องดีใจแวบหนึ่ง ลู่วิ่งได้เห็นไปแล้วตอนถามระยะ
     if (!run.indoor) await new Promise((done) => setTimeout(done, 1000));
@@ -261,14 +275,16 @@ export default function App() {
           onDelete={remove}
         />
       )}
-      {screen.name === 'journey' && <JourneyScreen runs={runs} trip={trip} onTrip={travel} unlocks={UNLOCKS} />}
+      {screen.name === 'journey' && <JourneyScreen runs={runs} best={best} trip={trip} onTrip={travel} unlocks={UNLOCKS} />}
       {screen.name === 'feedback' && (
         <FeedbackScreen
           text={feedback}
           onText={writeFeedback}
           runs={runs}
+          best={best}
           trip={trip}
           onRestore={restore}
+          onBest={(meters) => setBest((old) => Math.max(old, meters))}
           onTrip={travel}
           onGuide={() => setScreen({ name: 'guide', from: 'feedback' })}
         />
@@ -285,7 +301,7 @@ export default function App() {
         <RunScreen draft={screen.draft} onFinish={finish} onExit={exitRun} />
       )}
       {screen.name === 'card' && (
-        <CardScreen run={screen.run} runs={runs} trip={trip} onBack={() => setScreen({ name: 'home' })} onFeedback={draftFeedback} />
+        <CardScreen run={screen.run} runs={runs} best={best} trip={trip} onBack={() => setScreen({ name: 'home' })} onFeedback={draftFeedback} />
       )}
     </SafeAreaProvider>
   );
