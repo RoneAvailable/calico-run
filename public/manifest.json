@@ -1,6 +1,6 @@
 {
-  "name": "รถด่วน",
-  "short_name": "รถด่วน",
+  "name": "รถด่วน รัน",
+  "short_name": "รถด่วน รัน",
   "lang": "th",
   "start_url": ".",
   "display": "standalone",
