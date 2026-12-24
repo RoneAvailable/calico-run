@@ -8,7 +8,7 @@ export type Report = { title: string; bars: Bar[]; distance: number; activeMs: n
 
 export const RECENT_DAYS = 30;
 const MIN_YEARS = 5;
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 
 const thai = (date: Date, options: Intl.DateTimeFormatOptions) => date.toLocaleDateString('th-TH', options);
 const monthName = (date: Date) => thai(date, { month: 'long', year: 'numeric' });

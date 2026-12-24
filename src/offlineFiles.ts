@@ -22,5 +22,19 @@ export async function keepFile(uri: string) {
   }
 }
 
+/** ให้ public/sw.js เก็บแอปรุ่นล่าสุดลงเครื่อง ครั้งหน้าไม่มีเน็ตก็เปิดได้ เก็บไม่ได้ก็ใช้แอปได้ตามปกติ */
+export async function keepApp() {
+  if (__DEV__) return;
+  try {
+    const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined; // โหมดส่วนตัวและเบราว์เซอร์ในบางแอปไม่มี
+    if (!worker) return;
+    await worker.register('sw.js', { updateViaCache: 'none' });
+    const { active } = await worker.ready;
+    active?.postMessage(Array.from(document.scripts, ({ src }) => src));
+  } catch (error) {
+    log('เก็บแอปไว้เปิดตอนไม่มีเน็ตไม่ได้', error);
+  }
+}
+
 /** บางครั้ง Safari บอกว่าฟอนต์พร้อมทั้งที่ยังไม่เริ่มโหลด จึงสั่งโหลดในหน้าสำเนาเองก่อนวัดตัวหนังสือ */
 export const loadFontsIn = (page: Document) => Promise.all(Array.from(page.fonts, (face) => face.load()));

@@ -1,10 +1,14 @@
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 import app from '../app.json';
+import { historyRows, tickOf, togglePick, type Month } from './history';
+import { totalOf } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { Patch } from './Patches';
 import { mood, pet, sound } from './pets';
+import { RECENT_DAYS, splitHistory } from './report';
 import { color, font } from './theme';
 import { formatKm, formatPace, formatTime, pace, routeShape, type Run } from './track';
 
@@ -15,6 +19,7 @@ export function HomeScreen({
   onStart,
   onPets,
   onReport,
+  onGuide,
   onOpen,
   onDelete,
 }: {
@@ -22,8 +27,9 @@ export function HomeScreen({
   onStart(): void;
   onPets(): void;
   onReport(): void;
+  onGuide(): void;
   onOpen(run: Run): void;
-  onDelete(run: Run): void;
+  onDelete(runs: Run[]): void;
 }) {
   const insets = useSafeAreaInsets();
   const { width, height, wide, short } = useLayout();
@@ -31,7 +37,7 @@ export function HomeScreen({
   const phone = !wide && !short;
   const beside = !empty && !phone; // รอบที่ผ่านมาย้ายไปอยู่ขวา
   // จอเตี้ย แมวได้เฉพาะที่เหลือจากแถบเมนู ชื่อ และปุ่ม แนวนอนที่ยังไม่เคยวิ่งแมวอยู่ข้างชื่อ จึงไม่แย่งที่กัน
-  const below = !empty ? 150 : short ? 0 : 242;
+  const below = !empty ? 150 : short ? 0 : 300; // 300 เผื่อคำชวนสองบรรทัดบนจอแคบ และปุ่มคู่มือ
   const cat = Math.min(
     empty || !phone ? 280 : 200,
     short ? width * 0.36 : Infinity,
@@ -41,6 +47,29 @@ export function HomeScreen({
   // ป้ายเปลี่ยนน้องยื่นพ้นหน้าออกไปได้แค่ขอบคอลัมน์ที่น้องอยู่ จอแนวนอนที่ยังไม่เคยวิ่งมีปุ่มอยู่ข้าง ๆ จึงไม่ยื่น
   const room = beside ? Math.max(280, Math.min(width - insets.left - insets.right, COLUMN * 2) * 0.4) : width;
   const swapRight = short && empty ? 0 : Math.max(short ? -84 : -36, (cat - room) / 2 + 8);
+
+  const history = useMemo(() => splitHistory(runs, Date.now()), [runs]);
+  const [touched, setTouched] = useState<{ [month: string]: boolean }>({});
+  const [picked, setPicked] = useState<Set<string> | null>(null); // null คือไม่ได้กำลังเลือกลบ
+  const toggle = useCallback((some: Run[]) => setPicked((old) => old && togglePick(old, some)), []);
+
+  function askDelete() {
+    const chosen = runs.filter((run) => picked!.has(run.id));
+    const remove = () => {
+      setPicked(null);
+      onDelete(chosen);
+    };
+    const title = `ลบ ${chosen.length} รอบ รวม ${formatKm(totalOf(chosen))} กม. ไหม${sound} ${mood.shock}`;
+    const detail = 'ลบแล้วเอากลับมาไม่ได้ การ์ดที่แต่งไว้ของรอบเหล่านี้กับยอดในรายงานก็หายด้วย และระยะวิ่งรวมจะลดลงนะ';
+    if (Platform.OS === 'web') {
+      if (window.confirm(`${title}\n${detail}`)) remove();
+      return;
+    }
+    Alert.alert(title, detail, [
+      { text: 'เก็บไว้', style: 'cancel' },
+      { text: 'ลบ', style: 'destructive', onPress: remove },
+    ]);
+  }
 
   const hero = (
     <View style={[styles.hero, { paddingTop: insets.top + 12 }, short && empty && styles.heroRow]}>
@@ -68,14 +97,25 @@ export function HomeScreen({
         {empty && (
           <Text style={styles.invite}>🐾 ครบทุกกิโล {pet.name}จะเปรอะเพิ่มหนึ่งรอย</Text>
         )}
-        <Pressable
-          onPress={onStart}
-          accessibilityRole="button"
-          accessibilityLabel="เริ่มวิ่ง"
-          style={({ pressed }) => [styles.start, short && styles.startShort, pressed && styles.pressed]}
-        >
-          <Text style={styles.startText}>เริ่มวิ่ง 🐾</Text>
-        </Pressable>
+        <View style={[styles.go, short && styles.goShort]}>
+          <Pressable
+            onPress={onStart}
+            accessibilityRole="button"
+            accessibilityLabel="เริ่มวิ่ง"
+            style={({ pressed }) => [styles.start, short && styles.startShort, pressed && styles.pressed]}
+          >
+            <Text style={styles.startText}>เริ่มวิ่ง 🐾</Text>
+          </Pressable>
+          {/* จอเตี้ยไม่มีที่ให้อีกบรรทัด คู่มือจึงอยู่ข้างปุ่ม */}
+          <Pressable
+            onPress={onGuide}
+            accessibilityRole="button"
+            accessibilityLabel="คู่มือ"
+            style={({ pressed }) => [styles.guide, short && styles.guideShort, pressed && styles.pressed]}
+          >
+            <Text style={short ? styles.guideText : styles.pill}>{short ? '📖\nคู่มือ' : '📖 คู่มือ'}</Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -114,50 +154,137 @@ export function HomeScreen({
             {hero}
           </ScrollView>
         )}
-        <FlatList
-          data={runs}
-          keyExtractor={(run) => run.id}
-          style={beside ? styles.right : styles.flex}
-          contentContainerStyle={[{ paddingBottom: 24 }, beside && { paddingTop: insets.top + 12 }, empty && !phone && styles.middle]}
-          renderItem={({ item }) => <RunRow run={item} onOpen={onOpen} onDelete={onDelete} />}
-          ListHeaderComponent={
-            <View>
-              {phone && patches}
-              {!beside && hero}
-              {!empty && (
-                <View style={[styles.past, !beside && styles.pastBelow]}>
-                  <View style={styles.headingRow}>
-                    <Text style={styles.heading} accessibilityRole="header">
-                      รอยเท้าที่ผ่านมา 🐾
-                    </Text>
-                    <Pressable
-                      onPress={onReport}
-                      accessibilityRole="button"
-                      accessibilityLabel="ดูรายงานการวิ่ง"
-                      style={({ pressed }) => [styles.report, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.reportText}>📊 ดูรายงาน</Text>
-                    </Pressable>
+        <View style={beside ? styles.right : styles.flex}>
+          <FlatList
+            data={historyRows(history, touched)}
+            keyExtractor={(row) => (row.month ? row.month.key : row.run.id)}
+            style={styles.flex}
+            contentContainerStyle={[{ paddingBottom: 24 }, beside && { paddingTop: insets.top + 12 }, empty && !phone && styles.middle]}
+            renderItem={({ item: row }) =>
+              row.month ? (
+                <>
+                  {row.first && (
+                    <Text style={[styles.small, styles.fine, styles.older]}>รอบที่เกิน {RECENT_DAYS} วันพับไว้เป็นเดือน</Text>
+                  )}
+                  <MonthRow
+                    month={row.month}
+                    open={row.open}
+                    tick={picked && tickOf(picked, row.month.runs)}
+                    onFold={() => setTouched({ ...touched, [row.month.key]: !row.open })}
+                    onToggle={toggle}
+                  />
+                </>
+              ) : (
+                <RunRow run={row.run} tick={picked && picked.has(row.run.id)} onOpen={onOpen} onToggle={toggle} />
+              )
+            }
+            ListHeaderComponent={
+              <View>
+                {phone && patches}
+                {!beside && hero}
+                {!empty && (
+                  <View style={[styles.past, !beside && styles.pastBelow]}>
+                    <View style={styles.headingRow}>
+                      <Text style={styles.heading} accessibilityRole="header">
+                        รอยเท้าที่ผ่านมา 🐾
+                      </Text>
+                      <Pressable
+                        onPress={onReport}
+                        accessibilityRole="button"
+                        accessibilityLabel="ดูรายงานการวิ่ง"
+                        style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+                      >
+                        <Text style={styles.pill}>📊 ดูรายงาน</Text>
+                      </Pressable>
+                    </View>
+                    <View style={styles.tipRow}>
+                      <Text style={[styles.small, styles.flex]}>
+                        {!picked
+                          ? 'เซฟไว้แล้ว แตะทำรูปได้อีก ไม่ต้องวิ่งใหม่'
+                          : `แตะรอบที่จะลบ${history.older.length ? ' หรือติ๊กที่เดือนเพื่อเลือกทั้งเดือน' : ''}`}
+                      </Text>
+                      {!picked && (
+                        <Pressable onPress={() => setPicked(new Set())} accessibilityRole="button" style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+                          <Text style={styles.pill}>เลือกลบ</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                    {/* บอกตั้งแต่รอบแรก การ์ดใบแรกจะได้ไม่หายไปเงียบ ๆ */}
+                    <Text style={[styles.small, styles.fine]}>การ์ดที่ไม่ได้แต่งต่อครบ {RECENT_DAYS} วันจะล้างให้เอง แต่รอบวิ่งไม่หาย</Text>
                   </View>
-                  <Text style={styles.small}>เซฟไว้แล้ว แตะทำรูปได้อีก ไม่ต้องวิ่งใหม่</Text>
-                </View>
-              )}
+                )}
+              </View>
+            }
+          />
+          {picked && (
+            <View style={styles.bar}>
+              <Pressable onPress={() => setPicked(null)} accessibilityRole="button" style={({ pressed }) => [styles.barButton, pressed && styles.pressed]}>
+                <Text style={styles.barText}>เลิกเลือก</Text>
+              </Pressable>
+              <Pressable
+                onPress={askDelete}
+                disabled={!picked.size}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.barButton, styles.delete, (pressed || !picked.size) && styles.dim]}
+              >
+                <Text style={[styles.barText, styles.deleteText]} accessibilityLiveRegion="polite">
+                  ลบ {picked.size} รอบ
+                </Text>
+              </Pressable>
             </View>
-          }
-        />
+          )}
+        </View>
       </View>
     </View>
   );
 }
 
-function RunRow({
-  run,
-  onOpen,
-  onDelete,
-}: {
+type Tick = ReturnType<typeof tickOf>;
+
+function Box({ tick }: { tick: Tick }) {
+  return (
+    <Svg width={26} height={26} viewBox="0 0 26 26">
+      <Rect x={1.5} y={1.5} width={23} height={23} rx={7} fill={tick ? color.ginger : color.fur} stroke={tick ? color.soot : color.ash} strokeWidth={2} />
+      {tick && (
+        <Path d={tick === 'mixed' ? 'M8 13H18' : 'M7.5 13.5L11.5 17.5L18.5 9'} fill="none" stroke={color.soot} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </Svg>
+  );
+}
+
+function MonthRow({ month, open, tick, onFold, onToggle }: { month: Month; open: boolean; tick: Tick | null; onFold(): void; onToggle(runs: Run[]): void }) {
+  return (
+    <View style={[styles.row, styles.month]}>
+      <Pressable onPress={onFold} accessibilityRole="button" aria-expanded={open} style={({ pressed }) => [styles.fold, pressed && styles.pressed]}>
+        <Svg width={16} height={16} viewBox="0 0 16 16">
+          <Path d={open ? 'M2 5L8 11L14 5' : 'M5 2L11 8L5 14'} fill="none" stroke={color.soot} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+        </Svg>
+        <Text style={[styles.monthText, styles.flex]}>
+          {/* ช่องว่างแบบตัดบรรทัดไม่ได้ ตัวเลขจะได้ไม่หลุดจากหน่วย */}
+          <Text style={styles.monthName}>{month.name}</Text> · {month.runs.length}{'\u00A0'}รอบ · {formatKm(month.distance)}{'\u00A0'}กม.
+        </Text>
+      </Pressable>
+      {tick !== null && (
+        <Pressable
+          onPress={() => onToggle(month.runs)}
+          role="checkbox"
+          aria-checked={tick}
+          accessibilityLabel={`เลือกทั้งเดือน ${month.name}`}
+          style={({ pressed }) => [styles.tick, pressed && styles.pressed]}
+        >
+          <Box tick={tick} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** tick เป็น null คือไม่ได้กำลังเลือกลบ */
+const RunRow = memo(function RunRow({ run, tick, onOpen, onToggle }: {
   run: Run;
+  tick: boolean | null;
   onOpen(run: Run): void;
-  onDelete(run: Run): void;
+  onToggle(runs: Run[]): void;
 }) {
   const date = new Date(run.startedAt).toLocaleDateString('th-TH', {
     day: 'numeric',
@@ -166,25 +293,13 @@ function RunRow({
   });
   const route = routeShape(run.points, 68, 68, 10);
 
-  function askDelete() {
-    const title = `ลบรอบวันที่ ${date} ไหม${sound} ${mood.shock}`;
-    const detail = 'ลบแล้วเอากลับมาไม่ได้ การ์ดที่แต่งไว้ของรอบนี้ก็หายด้วย และระยะวิ่งรวมจะลดลงนะ';
-    if (Platform.OS === 'web') {
-      if (window.confirm(`${title}\n${detail}`)) onDelete(run);
-      return;
-    }
-    Alert.alert(title, detail, [
-      { text: 'เก็บไว้', style: 'cancel' },
-      { text: 'ลบ', style: 'destructive', onPress: () => onDelete(run) },
-    ]);
-  }
-
   return (
     <View style={styles.row}>
       <Pressable
-        onPress={() => onOpen(run)}
-        accessibilityRole="button"
-        accessibilityHint="เปิดการ์ดของรอบนี้"
+        onPress={() => (tick === null ? onOpen(run) : onToggle([run]))}
+        role={tick === null ? 'button' : 'checkbox'}
+        aria-checked={tick ?? undefined}
+        accessibilityHint={tick === null ? 'เปิดการ์ดของรอบนี้' : undefined}
         style={({ pressed }) => [styles.open, pressed && styles.pressed]}
       >
         <View style={styles.route}>
@@ -216,20 +331,17 @@ function RunRow({
             {'   '}
             {formatPace(pace(run.distance, run.activeMs))} นาที/กม.
           </Text>
-          <Text style={styles.make}>ทำรูป 🎨</Text>
+          {tick === null && <Text style={styles.make}>ทำรูป 🎨</Text>}
         </View>
-      </Pressable>
-      <Pressable
-        onPress={askDelete}
-        accessibilityRole="button"
-        accessibilityLabel={`ลบรอบวันที่ ${date}`}
-        style={({ pressed }) => [styles.delete, pressed && styles.pressed]}
-      >
-        <Text style={styles.deleteText}>ลบ</Text>
+        {tick !== null && (
+          <View style={styles.tick}>
+            <Box tick={tick} />
+          </View>
+        )}
       </Pressable>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur, overflow: 'hidden' },
@@ -268,24 +380,28 @@ const styles = StyleSheet.create({
     color: color.soot,
     textAlign: 'center',
   },
+  go: { alignSelf: 'stretch', marginTop: 16 },
+  goShort: { flexDirection: 'row', gap: 8, marginTop: 8 },
   start: {
-    alignSelf: 'stretch',
     minHeight: 76,
-    marginTop: 16,
     borderRadius: 26,
     backgroundColor: color.ginger,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  startShort: { minHeight: 60, marginTop: 8 },
+  startShort: { flex: 1, minHeight: 60 },
   startText: { fontFamily: font.textBold, fontSize: 28, lineHeight: 44, color: color.soot },
+  guide: { alignSelf: 'center', minHeight: 44, justifyContent: 'center' },
+  guideShort: { alignSelf: 'stretch', width: 60, borderRadius: 20, backgroundColor: color.padSoft },
+  guideText: { fontFamily: font.textMed, fontSize: 14, lineHeight: 22, textAlign: 'center', color: color.soot },
   pressed: { opacity: 0.7 },
   past: { marginHorizontal: 20, marginBottom: 4 },
-  pastBelow: { marginTop: 32 },
+  pastBelow: { marginTop: 16 },
   // จอแคบมากชื่อหัวข้อกับปุ่มไม่พอบรรทัดเดียว ปุ่มลงไปบรรทัดใหม่แทนการบีบกัน
   headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  report: { minHeight: 44, justifyContent: 'center' },
-  reportText: {
+  tipRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  link: { minHeight: 44, justifyContent: 'center' },
+  pill: {
     overflow: 'hidden',
     paddingHorizontal: 12,
     borderRadius: 16,
@@ -329,6 +445,17 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     color: color.soot,
   },
-  delete: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  deleteText: { fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.ash },
+  tick: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  fine: { fontSize: 13, lineHeight: 21 },
+  older: { marginHorizontal: 20, marginTop: 16, marginBottom: 4 },
+  month: { paddingVertical: 4 },
+  fold: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  monthText: { fontFamily: font.text, fontSize: 16, lineHeight: 26, color: color.soot },
+  monthName: { fontFamily: font.textBold },
+  bar: { flexDirection: 'row', gap: 12, paddingHorizontal: 20, paddingVertical: 8, borderTopWidth: 1, borderTopColor: color.line, backgroundColor: color.fur },
+  barButton: { flex: 1, minHeight: 48, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: color.padSoft },
+  barText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
+  delete: { backgroundColor: color.soot },
+  deleteText: { color: color.fur },
+  dim: { opacity: 0.5 },
 });

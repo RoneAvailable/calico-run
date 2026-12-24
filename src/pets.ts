@@ -195,9 +195,9 @@ try {
 }
 
 /** สีและภาพถูกอ่านครั้งเดียวตอนเปิด เปลี่ยนน้องจึงต้องโหลดหน้าใหม่ */
-export function choosePet(id: string) {
-  // ไม่มีเน็ตแล้วโหลดใหม่ หน้าแอปจะหายไปทั้งหน้า
-  if (!navigator.onLine) return false;
+export async function choosePet(id: string) {
+  // ไม่มีเน็ตแล้วโหลดใหม่ หน้าแอปจะหายไปทั้งหน้า ยกเว้นเก็บไว้ในเครื่องแล้ว ซึ่งมีน้องครบทุกตัว (public/sw.js)
+  if (!navigator.onLine && !(await globalThis.caches?.match('./').catch(() => undefined))) return false;
   localStorage.setItem(KEY, id);
   window.location.reload();
   return true;

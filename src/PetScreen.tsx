@@ -11,7 +11,7 @@ const GAP = 12;
 export function PetScreen({ onBack }: { onBack(): void }) {
   const insets = useSafeAreaInsets();
   const [offline, setOffline] = useState(false);
-  const pick = (id: string) => setOffline(!choosePet(id));
+  const pick = async (id: string) => setOffline(!(await choosePet(id)));
   const { width, wide } = useLayout();
   const page = Math.min(width - insets.left - insets.right, wide ? 900 : COLUMN) - 40;
   const columns = Math.max(2, Math.floor((page + GAP) / (170 + GAP)));

@@ -38,7 +38,13 @@ async function copy(text: string) {
 
 type Restore = (fresh: Run[]) => Promise<number>;
 
-export function FeedbackScreen({ text, onText, runs, onRestore }: { text: string; onText(text: string): void; runs: Run[]; onRestore: Restore }) {
+export function FeedbackScreen({ text, onText, runs, onRestore, onGuide }: {
+  text: string;
+  onText(text: string): void;
+  runs: Run[];
+  onRestore: Restore;
+  onGuide(): void;
+}) {
   const insets = useSafeAreaInsets();
   const [attach, setAttach] = useState(true);
   const [note, setNote] = useState('');
@@ -101,6 +107,10 @@ export function FeedbackScreen({ text, onText, runs, onRestore }: { text: string
         บอก{pet.name}หน่อย {mood.hi}
       </Text>
       <Text style={styles.body}>เจออะไรแปลก หรืออยากได้อะไรเพิ่ม กระซิบมาเลย {mood.face}</Text>
+      <View style={styles.guide}>
+        <Text style={styles.small}>ใช้ตรงไหนไม่เป็น ลองเปิด</Text>
+        <Small label="คู่มือ" emoji="📖" onPress={onGuide} />
+      </View>
       <TextInput
         value={text}
         onChangeText={(value) => {
@@ -328,6 +338,7 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     color: color.soot,
   },
+  guide: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   attach: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, marginTop: 12 },
   track: { width: 52, height: 32, borderRadius: 16, padding: 3, backgroundColor: color.line, alignItems: 'flex-start' },
   trackOn: { backgroundColor: color.soot, alignItems: 'flex-end' },

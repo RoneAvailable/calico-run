@@ -1,6 +1,9 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadPhoto, readDesign, savePhoto, storedSize, type Design } from './cardStore.ts';
+import { loadPhoto, readDesign, saveDesign, savePhoto, storedSize, tidyCards, type Design } from './cardStore.ts';
+
+Object.assign(AsyncStorage, (AsyncStorage as any).default); // node หุ้มแพ็กเกจแบบเก่าไว้อีกชั้น Metro ไม่หุ้ม
 
 const blank = {
   template: 'สติกเกอร์',
@@ -144,4 +147,103 @@ test('ฐานรูปไม่ตอบครั้งเดียว รู�
   reply(opens[0], db);
   await settle();
   assert.equal(kept.get('1'), 'ใบที่สอง');
+});
+
+test('ล้างเฉพาะการ์ดที่ไม่ได้แต่งต่อเกิน 30 วัน ของเก่าที่ไม่มีวันที่เริ่มนับวันนี้ รอบวิ่งไม่ถูกแตะ', async (t) => {
+  const DAY = 86_400_000;
+  const NOW = new Date(2026, 11, 24, 6).getTime();
+  const box = new Map<string, string>();
+  const photos = new Set<string>();
+  let full = false;
+  const storage = {
+    getItem: (key: string) => box.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (full) throw new Error('QuotaExceededError');
+      box.set(key, value);
+    },
+    removeItem: (key: string) => {
+      if (key.endsWith('ดื้อ')) throw new Error('ลบไม่ได้');
+      box.delete(key);
+    },
+    key: (i: number) => [...box.keys()][i],
+    get length() {
+      return box.size;
+    },
+  };
+  const reply = (work: () => unknown) => {
+    const request: any = {};
+    queueMicrotask(() => {
+      request.result = work();
+      request.onsuccess();
+    });
+    return request;
+  };
+  const db = {
+    close() {},
+    transaction() {
+      const change: any = { objectStore: () => ({ getAllKeys: () => reply(() => [...photos]), delete: (id: string) => reply(() => photos.delete(id)) }) };
+      setImmediate(() => change.oncomplete());
+      return change;
+    },
+  };
+  Object.assign(globalThis, { window: { localStorage: storage }, indexedDB: { open: () => reply(() => db) } });
+  t.after(() => Object.assign(globalThis, { window: undefined, indexedDB: undefined }));
+  const put = (id: string, value: unknown) => box.set(`calico:card:${id}`, typeof value === 'string' ? value : JSON.stringify(value));
+  const at = (id: string) => JSON.parse(box.get(`calico:card:${id}`)!).savedAt;
+  const cards = () => [...box.keys()].filter((key) => key.startsWith('calico:card:')).map((key) => key.slice(12));
+
+  const run = JSON.stringify({ id: 'หมดอายุ', startedAt: 1 });
+  box.set('calico:run:หมดอายุ', run);
+  box.set('calico:tidied', String(NOW - DAY));
+  put('หมดอายุ', { title: 'เก่า', savedAt: NOW - 30 * DAY - 1 });
+  put('ครบพอดี', { savedAt: NOW - 30 * DAY });
+  put('ไม่มีวันที่', { title: 'จากรุ่นก่อน' });
+  put('นาฬิกาล้ำ', { savedAt: NOW + 400 * DAY });
+  put('พัง', '{"template":');
+  for (const id of ['หมดอายุ', 'ครบพอดี', 'มีแต่รูป']) photos.add(id);
+
+  assert.equal(await tidyCards(NOW), 1);
+  assert.deepEqual(cards().sort(), ['ครบพอดี', 'ไม่มีวันที่', 'นาฬิกาล้ำ', 'พัง', 'มีแต่รูป'].sort());
+  assert.deepEqual([...photos], ['ครบพอดี', 'มีแต่รูป']);
+  for (const id of ['ไม่มีวันที่', 'พัง', 'มีแต่รูป']) assert.equal(at(id), NOW, id);
+  assert.equal(at('นาฬิกาล้ำ'), NOW + 400 * DAY, 'วันที่ในอนาคตไม่ถูกเขียนทับ นาฬิกาตอนนี้ต่างหากที่อาจผิด');
+  assert.equal(JSON.parse(box.get('calico:card:ไม่มีวันที่')!).title, 'จากรุ่นก่อน');
+  assert.equal(at('ครบพอดี'), NOW - 30 * DAY, 'เปิดแอปเฉย ๆ ไม่ใช่การแต่งต่อ');
+
+  // แต่งต่อแล้วเริ่มนับใหม่ ส่วนใบที่ลบไม่ได้ไม่ขวางใบอื่น
+  await saveDesign('ไม่มีวันที่', blank);
+  assert.ok(at('ไม่มีวันที่') > 0 && at('ไม่มีวันที่') <= Date.now());
+  put('ไม่มีวันที่', { ...blank, savedAt: NOW + 20 * DAY });
+  put('0ดื้อ', { savedAt: NOW });
+  assert.equal(await tidyCards(NOW + 20 * DAY), 1, 'ครบพอดี');
+  await assert.rejects(tidyCards(NOW + 31 * DAY), /ลบไม่ได้/);
+  assert.deepEqual(cards().sort(), ['0ดื้อ', 'นาฬิกาล้ำ', 'ไม่มีวันที่']);
+  assert.deepEqual([...photos], []);
+
+  // ที่เก็บเต็มจนลงวันที่ไม่ได้ ของเดิมต้องยังอยู่
+  put('เต็ม', { title: 'ยังอยู่' });
+  full = true;
+  await assert.rejects(tidyCards(NOW + 31 * DAY));
+  assert.equal(JSON.parse(box.get('calico:card:เต็ม')!).title, 'ยังอยู่');
+  assert.equal(box.get('calico:run:หมดอายุ'), run);
+  full = false;
+
+  // เลขคือวันที่ตามนาฬิกาเครื่องตอนเปิดแอปแต่ละครั้ง ห่างจากวันนี้กี่วัน
+  for (const [name, story, left] of [
+    ['นาฬิกาถอยไปครั้งเดียว', [-1, 'แต่ง', -60, 0, 1], 1],
+    ['แต่งตอนนาฬิกาถอยอยู่', [-1, -60, 'แต่ง', 0, 1], 1],
+    ['นาฬิกาล้ำไปครั้งเดียว', [-1, 'แต่ง', 60, 0, 1], 1],
+    ['นาฬิกาล้ำอยู่หลายครั้ง', [-1, 'แต่ง', 60, 60, 61, 0, 1], 1],
+    ['ไม่ได้เปิดแอปนาน กลับมายังเจอการ์ด', [-41, 'แต่ง', 0, 1], 1],
+    ['ไม่ได้แต่งต่อ 31 วัน', [-31, 'แต่ง', -10, 0], 0],
+    ['นาฬิกาเคยเพี้ยน แล้วไม่ได้แต่งต่อ', [-1, 'แต่ง', 60, 0, 20, 31], 0],
+  ] as [string, (number | 'แต่ง')[], number][]) {
+    box.clear();
+    let clock = 0;
+    for (const step of story) {
+      if (step === 'แต่ง') put('ใบเดียว', { savedAt: clock });
+      else await tidyCards((clock = NOW + step * DAY));
+    }
+    assert.equal(cards().length, left, name);
+  }
 });

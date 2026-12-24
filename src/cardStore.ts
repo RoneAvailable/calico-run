@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cleanTemp, type Show } from './cardDetails.ts';
+import { DAY_MS, RECENT_DAYS } from './report.ts';
 import type { Stickers } from './StickerLayer';
 
 export type Photo = { uri: string; width: number; height: number };
@@ -20,6 +21,7 @@ export type Design = {
 };
 
 const DESIGN = 'calico:card:';
+const TIDIED = 'calico:tidied'; // เวลาที่ล้างครั้งก่อน
 const LONGEST = 2160; // พิกเซล การ์ดกว้าง 1080 จึงยังซูมได้โดยไม่แตก
 const SHORTEST = 1920; // ด้านสั้นยังเต็มความสูงสตอรี่ ไม่งั้นพาโนรามาเบลอ
 const MOST = 16_000_000; // พิกเซลทั้งรูป เกิน 4096x4096 แล้ว canvas ของ iOS ว่างเปล่า
@@ -64,7 +66,7 @@ export function readDesign(text: string | null, blank: Design, templates: string
 export const loadDesign = async (id: string) => texts.get(id) ?? (await AsyncStorage.getItem(DESIGN + id));
 
 export async function saveDesign(id: string, design: Design) {
-  const text = JSON.stringify(design);
+  const text = JSON.stringify({ ...design, savedAt: Date.now() });
   texts.set(id, text);
   await AsyncStorage.setItem(DESIGN + id, text);
   texts.delete(id);
@@ -177,4 +179,35 @@ export async function removeCard(id: string) {
     await photoBox('readwrite', (box) => box.delete(id));
   });
   await Promise.all([AsyncStorage.removeItem(DESIGN + id), photoGone]);
+}
+
+/** ล้างแบบและรูปที่ไม่ได้แต่งต่อครบ 30 วัน คืนจำนวนใบ รอบวิ่งเก็บอยู่คนละ key จึงไม่ถูกแตะ */
+export async function tidyCards(now = Date.now()) {
+  const before = Number(await AsyncStorage.getItem(TIDIED));
+  await AsyncStorage.setItem(TIDIED, String(now));
+  // เวลาถอยหลังหรือข้ามไปเกิน 30 วัน นาฬิกาอาจเพี้ยน วันที่บนการ์ดเชื่อไม่ได้ ทุกใบเริ่มนับใหม่วันนี้
+  const steady = before <= now && before >= now - RECENT_DAYS * DAY_MS;
+  const designs = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(DESIGN)).map((key) => key.slice(DESIGN.length));
+  // รูปที่ไม่มีแบบคู่กันเพราะตอนนั้นที่เก็บเต็ม ก็ต้องเริ่มนับวันด้วย ไม่งั้นค้างในเครื่องตลอดไป
+  const photoIds = await inTurn(() => photoBox('readonly', (box) => box.getAllKeys())).catch(() => []);
+  let gone = 0;
+  let trouble: unknown;
+  for (const id of new Set([...designs, ...photoIds.map(String)])) {
+    try {
+      let old: any = null;
+      try {
+        old = JSON.parse((await AsyncStorage.getItem(DESIGN + id)) ?? 'null');
+      } catch {}
+      // แต่งไว้ก่อนมีวันที่กำกับก็เริ่มนับวันนี้
+      if (!steady || !finite(old?.savedAt)) await AsyncStorage.setItem(DESIGN + id, JSON.stringify({ ...old, savedAt: now }));
+      else if (old.savedAt < now - RECENT_DAYS * DAY_MS) {
+        await removeCard(id);
+        gone++;
+      }
+    } catch (error) {
+      trouble = error; // ใบอื่นยังต้องได้ล้างต่อ ใบนี้ลองใหม่ตอนเปิดแอปครั้งหน้า
+    }
+  }
+  if (trouble) throw trouble;
+  return gone;
 }
