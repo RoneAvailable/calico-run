@@ -11,6 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import app from './app.json';
 import { CardScreen } from './src/CardScreen';
 import { loadLibrary, removeCard, tidyCards } from './src/cardStore';
+import { device } from './src/device';
 import { FeedbackScreen } from './src/FeedbackScreen';
 import { GuideScreen } from './src/GuideScreen';
 import { HomeScreen } from './src/HomeScreen';
@@ -65,10 +66,8 @@ function logOpen() {
   }
   // รอบวิ่งมีอยู่ในเครื่องนี้ที่เดียว ขอไม่ให้เบราว์เซอร์ลบทิ้งเองตอนพื้นที่ใกล้เต็ม
   navigator.storage?.persist?.().catch(() => {});
-  const standalone =
-    window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-  const ios = /OS (\d+(?:_\d+)*) like Mac/.exec(navigator.userAgent)?.[1].replace(/_/g, '.');
-  log('เปิดแอป', `${app.expo.version} · ${standalone ? 'จากหน้าจอโฮม' : 'ในเบราว์เซอร์'} · ${ios ? `iOS ${ios}` : 'ไม่ใช่ iOS'}`);
+  const system = { ios: 'iOS', android: 'Android', other: 'ไม่ใช่มือถือ' }[device.system];
+  log('เปิดแอป', `${app.expo.version} · ${device.home ? 'จากหน้าจอโฮม' : `ใน ${device.chrome ? 'Chrome' : 'เบราว์เซอร์'}`} · ${system} ${device.version}`.trim());
   window.addEventListener('error', (e) => log('แอปขัดข้อง', e.error ?? e.message));
   window.addEventListener('unhandledrejection', (e) => log('งานเบื้องหลังล้มเหลว', e.reason));
 }
