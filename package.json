@@ -1,6 +1,6 @@
 {
   "name": "calico-run",
-  "version": "0.10.1-beta",
+  "version": "0.12.0-beta",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/anuphan": "^0.4.1",

@@ -12,6 +12,7 @@ import app from './app.json';
 import { CardScreen } from './src/CardScreen';
 import { loadLibrary, removeCard, tidyCards } from './src/cardStore';
 import { describe, device } from './src/device';
+import { askReplies, REPLIES, withReplies } from './src/feedback';
 import { FeedbackScreen, NO_POST } from './src/FeedbackScreen';
 import { GuideScreen } from './src/GuideScreen';
 import { HomeScreen } from './src/HomeScreen';
@@ -20,13 +21,14 @@ import { JourneyScreen } from './src/JourneyScreen';
 import { log } from './src/log';
 import './src/install'; // Chrome ชวนติดตั้งครั้งเดียว อาจมาก่อนหน้าแรกขึ้น
 import { keepApp, keepFile } from './src/offlineFiles';
-import { mood, pet, READY } from './src/pets';
+import { pet, READY } from './src/pets';
 import { PetScreen } from './src/PetScreen';
 import { petSticker } from './src/petStickers';
 import { ReportScreen, type Shown } from './src/ReportScreen';
 import { RunScreen } from './src/RunScreen';
 import { FACES } from './src/stickers';
 import {
+  changeFeedback,
   clearDraft,
   deleteRun,
   finishRun,
@@ -34,6 +36,7 @@ import {
   holdRoom,
   loadBest,
   loadDraft,
+  loadFeedback,
   loadFeedbackDraft,
   loadRuns,
   loadTrip,
@@ -42,6 +45,7 @@ import {
   saveRun,
   saveTrip,
   type Draft,
+  type Feedback,
 } from './src/store';
 import { TabBar, type Tab } from './src/TabBar';
 import { UNLOCKS } from './src/templates';
@@ -121,6 +125,7 @@ export default function App() {
   if (totalOf(runs) > best) setBest(totalOf(runs));
   const [trip, setTrip] = useState(FIRST_TRIP);
   const [screen, setScreen] = useState<Screen | null>(null);
+  const [taps, setTaps] = useState(0); // แตะแท็บเดิมซ้ำ หน้าย่อยในแท็บต้องปิดกลับมาหน้าแรกของแท็บ
   // ข้อความที่ยังไม่ส่งเก็บไว้ตรงนี้ สลับแท็บแล้วจะได้ไม่หาย
   const [feedback, setFeedback] = useState('');
   const [post, setPost] = useState(NO_POST);
@@ -147,7 +152,7 @@ export default function App() {
       },
       (error) => {
         log('เปิดรายการวิ่งเก่าไม่ได้', error);
-        tell(`${mood.cry} เปิดรายการวิ่งเก่าไม่ได้ ลองปิดแอปแล้วเปิดใหม่อีกครั้งนะ`);
+        tell('เปิดรายการวิ่งเก่าไม่ได้ ลองปิดแอปแล้วเปิดใหม่อีกครั้งนะ');
         setScreen({ name: 'home' });
       },
     );
@@ -161,6 +166,13 @@ export default function App() {
   useEffect(() => {
     // Safari อาจโหลดหน้าใหม่เองหลังสลับแอป ข้อความที่พิมพ์ค้างจึงเก็บลงเครื่องด้วย
     loadFeedbackDraft().then(setFeedback, () => {});
+    loadFeedback()
+      .then((sent) => {
+        setPost((old) => ({ ...old, sent }));
+        // มีใบที่รอคำตอบอยู่ ดูให้ตั้งแต่เปิดแอป จุดที่แท็บจะได้ขึ้นเอง ไม่มีเน็ตก็ไว้ถามใหม่ตอนเข้าแท็บ
+        if (REPLIES && sent.some((f) => f.code && !f.reply)) return checkReplies();
+      })
+      .catch(() => {});
     loadTrip().then(setTrip, (error) => log('เปิดเส้นทางรถไฟที่เลือกไว้ไม่ได้', error));
   }, []);
 
@@ -191,6 +203,17 @@ export default function App() {
     });
   }
 
+  /** จอเปลี่ยนตามเสมอ ถึงที่เก็บเต็มจนเขียนลงเครื่องไม่ได้ */
+  function changeLetters(change: (old: Feedback[]) => Feedback[]) {
+    setPost((old) => ({ ...old, sent: change(old.sent) }));
+    return changeFeedback(change);
+  }
+
+  async function checkReplies() {
+    const replies = await askReplies();
+    await changeLetters((old) => withReplies(old, replies)).catch((error) => log('เก็บคำตอบไม่ได้', error));
+  }
+
   /** ฝากข้อความจากหน้าการ์ด ต่อท้ายที่พิมพ์ค้างไว้ คนส่งได้อ่านก่อนส่ง */
   function draftFeedback(text: string) {
     if (!feedback.includes(text)) writeFeedback([feedback.trim(), text].filter(Boolean).join('\n\n'));
@@ -202,7 +225,7 @@ export default function App() {
       await finishRun(run);
     } catch (error) {
       log('บันทึกรอบไม่สำเร็จ', error);
-      tell(`${mood.cry} บันทึกไม่สำเร็จ รอบนี้ยังไม่หายไปไหน ลองกดจบการวิ่งอีกครั้งนะ`);
+      tell('บันทึกไม่สำเร็จ รอบนี้ยังไม่หายไปไหน ลองกดจบการวิ่งอีกครั้งนะ');
       return;
     }
     const seconds = (ms: number) => Math.round(ms / 1000);
@@ -231,7 +254,7 @@ export default function App() {
     setRuns((all) => all.filter((r) => !gone.has(r.id)));
     if (trouble) {
       log('ลบรอบไม่สำเร็จ', trouble);
-      tell(`${mood.cry} ลบได้ ${gone.size} จาก ${picked.length} รอบ ที่เหลือยังอยู่ครบ ลองลบอีกครั้งนะ`);
+      tell(`ลบได้ ${gone.size} จาก ${picked.length} รอบ ที่เหลือยังอยู่ครบ ลองลบอีกครั้งนะ`);
     }
     trouble = undefined;
     // ทีละใบ คนที่เปิดการ์ดระหว่างนี้จะได้ไม่ต้องรอคิวทั้งชุด
@@ -261,7 +284,7 @@ export default function App() {
       await saveTrip(next);
     } catch (error) {
       log('เปลี่ยนเส้นทางรถไฟไม่สำเร็จ', error);
-      tell(`${mood.cry} เปลี่ยนเส้นทางไม่สำเร็จ ยังอยู่เส้นเดิมนะ ลองอีกครั้ง`);
+      tell('เปลี่ยนทริปไม่สำเร็จ ยังอยู่ทริปเดิมนะ ลองอีกครั้ง');
       return;
     }
     log('เริ่มเส้นทางรถไฟใหม่');
@@ -284,7 +307,7 @@ export default function App() {
           onDelete={remove}
         />
       )}
-      {screen.name === 'journey' && <JourneyScreen runs={runs} best={best} trip={trip} onTrip={travel} unlocks={UNLOCKS} />}
+      {screen.name === 'journey' && <JourneyScreen runs={runs} best={best} trip={trip} onTrip={travel} unlocks={UNLOCKS} taps={taps} />}
       {screen.name === 'feedback' && (
         <FeedbackScreen
           text={feedback}
@@ -292,6 +315,8 @@ export default function App() {
           post={post}
           onPost={setPost}
           onSent={sentFeedback}
+          onLetters={changeLetters}
+          onAsk={checkReplies}
           runs={runs}
           best={best}
           trip={trip}
@@ -299,6 +324,7 @@ export default function App() {
           onBest={(meters) => setBest((old) => Math.max(old, meters))}
           onTrip={travel}
           onGuide={() => setScreen({ name: 'guide', from: 'feedback' })}
+          taps={taps}
         />
       )}
       {screen.name === 'pets' && <PetScreen onBack={() => setScreen({ name: 'home' })} />}
@@ -312,7 +338,14 @@ export default function App() {
       )}
       {screen.name === 'guide' && <GuideScreen from={screen.from} onBack={() => setScreen({ name: screen.from })} />}
       {(screen.name === 'home' || screen.name === 'journey' || screen.name === 'feedback') && (
-        <TabBar tab={screen.name} onChange={(name) => setScreen({ name })} />
+        <TabBar
+          tab={screen.name}
+          news={post.sent.some((f) => f.unread) ? 'feedback' : undefined}
+          onChange={(name) => {
+            setScreen({ name });
+            setTaps(taps + 1);
+          }}
+        />
       )}
       {screen.name === 'run' && (
         <RunScreen draft={screen.draft} onFinish={finish} onExit={exitRun} />
