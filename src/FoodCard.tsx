@@ -9,7 +9,7 @@ import {
 
 const drinks = ['กาแฟ', 'ชาไทย', 'ชานมไข่มุก'] as const;
 
-export function FoodCard({ run, width, height, pictured, photo, title, place, date, clock, temp, records }: Scene) {
+export function FoodCard({ run, width, height, pictured, photo, title, place, date, clock, temp, kcal, records }: Scene) {
   const u = width / 1080;
   const story = height > width * 1.5;
   const table = story ? 1030 : 750;
@@ -40,7 +40,7 @@ export function FoodCard({ run, width, height, pictured, photo, title, place, da
       <Caption u={u} x={620} y={table + (story ? 434 : 292)} w={396} h={story ? 52 : 48} bold>{name}</Caption>
       <Stats {...left} y={table + (story ? 408 : 294)} h={story ? 80 : 64} run={run} />
       <Details {...left} w={920} y={table + (story ? 496 : 360)} h={story ? 48 : 42}
-        title={title} place={place} when={inline(date, clock, temp)} />
+        title={title} place={place} when={inline(date, clock, temp, kcal)} />
       <Medal records={records} u={u} style={{ left: 30 * u, top: (story ? 272 : 36) * u }} />
     </>
   );

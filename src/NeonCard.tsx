@@ -19,13 +19,13 @@ const DUSK = [[0, 0.6], [0.2, 0.56], [0.36, 0.5], [0.48, 0.53], [0.58, 0.65], [0
 const glow = (u: number) => ({ textShadow: `0px 0px ${10 * u}px ${color.ginger}, 0px 0px ${34 * u}px ${color.ginger}, 0px 0px ${80 * u}px ${color.ginger}B3` }) as object;
 
 /** ป้ายไฟกลางคืน เส้นทางกับระยะเป็นหลอดนีออนสีของน้อง */
-export function NeonCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function NeonCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   // สตอรี่มีแถบของแอปทับขอบบนกับขอบล่าง
   const story = height > width * 1.5;
   const [top, bottom] = story ? [256, 176] : [52, 52];
   const km = formatKm(run.distance);
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const words = (title ? 96 : 0) + (place ? 58 : 0) + (when ? 54 : 0);
   const big = (story ? 340 : 270) - 30 * Math.max(0, km.length - 5);
   const facts = big * 0.95 + 150 + 56;

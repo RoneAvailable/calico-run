@@ -47,13 +47,13 @@ export function FactStack({ run, u, size = 1, edge }: { run: Run; u: number; siz
 }
 
 /** เส้นทางสีขาวกลางรูป กับตัวเลขสามบรรทัด */
-export function ClearLineCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function ClearLineCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   // สตอรี่มีแถบของแอปทับขอบบนกับขอบล่าง
   const story = height > width * 1.5;
   const [top, bottom] = story ? [256, 164] : [48, 44];
   const size = story ? 1 : 0.84;
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const words = (title ? 88 : 0) + (place ? 58 : 0) + (when ? 54 : 0);
   const facts = 650 * size;
   const mark = 92;

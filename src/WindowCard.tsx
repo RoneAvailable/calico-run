@@ -5,12 +5,12 @@ import { motion } from './motion';
 import { color } from './theme';
 import { box, Caption, CarriageFrame, Countryside, Friend, lines, Result, type Scene, Seat, Stats } from './SceneArt';
 
-export function WindowCard({ run, width, height, pictured, photo, title, place, date, clock, temp, records }: Scene) {
+export function WindowCard({ run, width, height, pictured, photo, title, place, date, clock, temp, kcal, records }: Scene) {
   const u = width / 1080;
   const story = height > width * 1.5;
   const top = story ? 250 : 0;
   const seat = top + 1000;
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const sill = lines(run.indoor ? 'เดินทางอยู่กับที่' : place, 680, true);
   const titles = lines(title, 920, true);
   const extra = titles.length > 1 ? 40 : 0;

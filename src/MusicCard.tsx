@@ -65,10 +65,10 @@ function Bar({ distance, u }: { distance: number; u: number }) {
 }
 
 /** เครื่องเล่นเพลงหน้าน้อง รูปเป็นปก ชื่อเป็นชื่อเพลง ปุ่มเล่นเป็นอุ้งเท้า */
-export function MusicCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function MusicCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const story = height > width * 1.5;
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const km = formatKm(run.distance);
   const big = 132 * squeeze(km); // ป้ายยาวกว่านี้บังปากน้องบนปก
   const song = title || `วิ่งไปกับ${pet.name}`;
@@ -97,7 +97,7 @@ export function MusicCard({ run, title, place, date, clock, temp, photo, picture
         </Svg>
         <View style={{ height: 112 * u, paddingTop: 14 * u, alignItems: 'center', justifyContent: 'center' }}>
           <Ink size={32 * u} face={font.textBold}>กำลังวิ่งอยู่ในหัว</Ink>
-          {when !== '' && <Ink size={26 * u} tint={color.ash}>{when}</Ink>}
+          {when !== '' && <Ink size={Math.min(26, 820 / letters(when)) * u} tint={color.ash}>{when}</Ink>}
         </View>
         <View style={{ width: cover.wide * u, height: cover.tall * u }}>
           {/* หดเข้ามาใต้กรอบ ไม่งั้นขอบรูปแลบออกนอกเส้น */}

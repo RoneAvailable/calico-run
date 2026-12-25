@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { SHOW } from './cardDetails.ts';
 import * as lib from './library.ts';
 import type { Library, Mine } from './library.ts';
-import { FACTS, LINES, MEDAL, nextLine, type Sticker } from './stickers.ts';
+import { FACTS, KCAL, LINES, MEDAL, nextLine, type Sticker } from './stickers.ts';
 
 const stickers = FACTS.map((kind): Sticker => ({ id: kind, x: 0.2, y: 0.3, size: 1, turn: 0, kind, on: kind !== 'pace' }));
 const mine = (id: string, name: string): Mine => ({ id: `mine:${id}`, name, stickers, show: SHOW });
@@ -220,4 +220,11 @@ test('เทศกาลขึ้นต้นแถวทั้งหมดเ�
   assert.deepEqual(['2026-12-25T12:00', '2026-12-31T12:00', '2027-01-15T12:00'].map((day) => lib.seasonCard(Date.parse(day))), ['คริสต์มาส', 'ข้ามปี', null]);
   assert.equal(names(lib.search(cards, 'christmas xmas snow santa')), 'คริสต์มาส');
   assert.equal(names(lib.search(cards, 'new year countdown fireworks')), 'ข้ามปี');
+});
+
+test('แบบเก่าเติมแคลปิดไว้ ไม่เปลี่ยนตำแหน่งของเดิม', () => {
+  const old = { ...mine('old', 'เก่า'), stickers: stickers.filter(({ id }) => id !== 'kcal') };
+  const kept = lib.readLibrary({ mine: [old] }, []).mine[0];
+  assert.deepEqual(kept.stickers, [...old.stickers, KCAL]);
+  assert.equal(KCAL.on, false);
 });

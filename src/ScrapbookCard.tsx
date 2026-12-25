@@ -89,12 +89,12 @@ function Note({ label, value, unit, turn, tint, x, y, u }: { label: string; valu
 }
 
 /** หน้าสมุดบันทึกวันวิ่ง รูปติดเทป เส้นทางวาดมือ น้องแอบหลังรูป */
-export function ScrapbookCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function ScrapbookCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const route = useMemo(() => (run.distance > 0 ? routeShape(run.points, 1000, 1000, 110) : null), [run]);
   const u = width / 1080;
   const tall = height / u;
   const story = height > width * 1.5;
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const heading = title || `ไดอารี่ของ${pet.name}`;
   const n = letters(heading);
   const km = formatKm(run.distance);
@@ -170,7 +170,7 @@ export function ScrapbookCard({ run, title, place, date, clock, temp, photo, pic
             <Hand size={Math.min(46, 1250 / letters(place)) * u}>{place}</Hand>
           </View>
         )}
-        {when !== '' && <View style={{ alignItems: 'flex-start' }}><Hand size={38 * u}>{when}</Hand></View>}
+        {when !== '' && <View style={{ alignItems: 'flex-start' }}><Hand size={Math.min(38, 1070 / letters(when)) * u}>{when}</Hand></View>}
       </View>
       <Tilt turn={-6} style={{ position: 'absolute', right: 62 * u, top: (at.words + 52) * u }}>
         <View {...motion('pop')}>

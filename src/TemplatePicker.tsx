@@ -3,6 +3,8 @@ import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBack } from './back';
 import { Button } from './Button';
+import { STICKERS } from './StickerLayer';
+import { withKcal } from './stickers';
 import { cardDetails, type Show } from './cardDetails';
 import type { Cutout } from './cardStore';
 import { Chip, Chips } from './Chips';
@@ -46,13 +48,14 @@ export type Item = Named & { template: Template; mine?: Mine };
 
 const RING = 94; // กรอบรูปย่อรวมขอบ
 
-const Thumb = memo(function Thumb({ item, run, records, when, show, temp, uri, cutouts, selected, left, fresh, rating, width = RING, onSelect }: {
+const Thumb = memo(function Thumb({ item, run, records, when, show, temp, kcal, uri, cutouts, selected, left, fresh, rating, width = RING, onSelect }: {
   item: Item;
   run: Run;
   records: RecordKind[];
   when: string;
   show: Show;
   temp: string;
+  kcal: string;
   uri?: string;
   cutouts: Cutout[];
   selected: boolean;
@@ -80,10 +83,11 @@ const Thumb = memo(function Thumb({ item, run, records, when, show, temp, uri, c
           <template.Card
             run={run}
             records={records}
+            kcal={kcal}
             title=""
             place=""
             {...cardDetails(when, mine?.show ?? show, temp, run.period?.name)}
-            layout={mine && { stickers: mine.stickers, cutouts }}
+            layout={template.stickers && { stickers: withKcal(mine?.stickers ?? STICKERS, !!kcal), cutouts }}
             pictured={!!uri}
             photo={uri ? <Image source={{ uri }} style={styles.fill} /> : <View style={[styles.fill, { backgroundColor: color.pad }]} />}
             width={84}
@@ -113,7 +117,7 @@ const Thumb = memo(function Thumb({ item, run, records, when, show, temp, uri, c
 type Tell = (note: { text: string }) => void;
 
 /** แถวแบบใต้การ์ด ท้ายแถวเปิดหน้ารวมทุกแบบ */
-export function TemplatePicker({ items, chosen, library, onChoose, onSend, tell, total, before, run, records, when, show, temp, uri, cutouts }: {
+export function TemplatePicker({ items, chosen, library, onChoose, onSend, tell, total, before, run, records, when, show, temp, kcal, uri, cutouts }: {
   items: Item[];
   chosen: Item;
   library: Library;
@@ -127,6 +131,7 @@ export function TemplatePicker({ items, chosen, library, onChoose, onSend, tell,
   when: string;
   show: Show;
   temp: string;
+  kcal: string;
   uri?: string;
   cutouts: Cutout[];
 }) {
@@ -154,6 +159,7 @@ export function TemplatePicker({ items, chosen, library, onChoose, onSend, tell,
       when={when}
       show={show}
       temp={temp}
+      kcal={kcal}
       uri={uri}
       cutouts={cutouts}
       selected={item.key === chosen.key}

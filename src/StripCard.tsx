@@ -17,13 +17,13 @@ const MAP = 330;
 const SHADE = [[0, 0], [0.08, 0.03], [0.18, 0.15], [0.3, 0.39], [0.42, 0.62], [0.6, 0.78], [1, 0.94]]; // เริ่มช้า ๆ ขอบเงาจะได้ไม่เห็นเป็นเส้นบนรูปสว่าง
 
 /** รูปเต็มใบ ตัวเลขใหญ่อยู่ในเงามืดด้านล่าง เส้นทางเป็นลายเล็กทางขวา */
-export function StripCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function StripCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   // สตอรี่มีแถบของแอปทับขอบล่าง
   const bottom = height > width * 1.5 ? 176 : 52;
   const km = formatKm(run.distance);
   const big = [320, 252, 202, 172][km.length - 4]; // กว้างเท่ากันหมด เส้นทางทางขวามีที่เสมอ
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const edge = halo(u);
   const words = (title ? 84 : 0) + (place ? 56 : 0) + (when ? 52 : 0);
   const shade = bottom + words + 740;

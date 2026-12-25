@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isBody, type Body } from './kcal.ts';
 import { isRun } from './backup.ts';
 import { queue } from './cardStore.ts';
 import { newCode } from './feedback.ts';
@@ -23,6 +24,7 @@ const TREADMILL = 'calico:treadmill';
 const VOICE = 'calico:voice';
 const TRIP = 'calico:trip';
 const BEST = 'calico:best';
+const BODY = 'calico:body';
 
 /**
  * code มีเฉพาะที่ส่งเข้าแบบฟอร์ม ส่งทางแอปอื่นหรือก่อนมีแบบฟอร์มไม่มี
@@ -106,6 +108,13 @@ export const clearDraft = () => AsyncStorage.removeItem(DRAFT);
  * ไม่ลบร่างก่อนรอบลงเครื่อง เพราะเขียนร่างคืนอาจพังด้วย พังหรือแอปถูกปิดจังหวะไหนรอบนี้จึงยังอยู่
  */
 export async function finishRun(run: Run) {
+  // จำนวนก้าวเดินอยู่ในร่างตอนพัก ถ้าร่างเก่าเกินไปให้ใช้ความเร็วเฉลี่ยแทน
+  if (run.indoor && run.steps && run.walked === undefined) {
+    const d = await loadDraft().catch(() => null);
+    if (d?.indoor && d.startedAt === run.startedAt && Math.round(d.steps ?? 0) === run.steps && d.walked !== undefined) {
+      run = { ...run, walked: Math.round(d.walked) };
+    }
+  }
   try {
     await saveRun(run);
   } catch (error) {
@@ -114,6 +123,7 @@ export async function finishRun(run: Run) {
     await AsyncStorage.setItem(DRAFT, JSON.stringify({ ...draft, track: { ...draft.track, points: packPoints(draft.track.points) } }));
     await saveRun(run);
   }
+  return run;
 }
 
 export const loadBest = async () => parse(await AsyncStorage.getItem(BEST), isMeters) ?? 0;
@@ -123,10 +133,17 @@ export async function raiseBest(meters: number) {
   if (meters > (await loadBest())) await AsyncStorage.setItem(BEST, String(meters));
 }
 
-export const loadTreadmill = async (): Promise<Treadmill> =>
-  parse(await AsyncStorage.getItem(TREADMILL), isTreadmill) ?? { indoor: false };
+export const loadBody = async () => parse(await AsyncStorage.getItem(BODY), isBody);
+export const saveBody = (body: Body | null) => body ? AsyncStorage.setItem(BODY, JSON.stringify(body)) : AsyncStorage.removeItem(BODY);
 
-export const saveTreadmill = (t: Treadmill) => AsyncStorage.setItem(TREADMILL, JSON.stringify(t));
+export async function loadTreadmill(): Promise<Treadmill> {
+  const saved = parse(await AsyncStorage.getItem(TREADMILL), isTreadmill) ?? { indoor: false };
+  const body = await loadBody().catch(() => null);
+  return { ...saved, cm: body?.cm };
+}
+
+// ส่วนสูงอยู่กับน้ำหนักที่เดียว ลบแล้วต้องไม่เหลือในค่าลู่วิ่ง
+export const saveTreadmill = ({ indoor, step, walk }: Treadmill) => AsyncStorage.setItem(TREADMILL, JSON.stringify({ indoor, step, walk }));
 
 /** เสียงบอกกิโลเปิดอยู่ไหม null คือยังไม่เคยเลือก */
 export const loadVoice = async () => parse(await AsyncStorage.getItem(VOICE), isSwitch);

@@ -71,7 +71,7 @@ function Postmark({ place, date, when, wide, u }: { place: string; date: string;
           <Circle cx={170} cy={170} r={164} fill={color.fur} fillOpacity={0.92} stroke={color.soot} strokeWidth={9} />
           <Circle cx={170} cy={170} r={150} fill="none" stroke={color.soot} strokeWidth={3} />
         </Svg>
-        {when !== '' && <Ink size={26 * u}>{when}</Ink>}
+        {when !== '' && <Ink size={Math.min(26, 450 / letters(when)) * u}>{when}</Ink>}
         {place !== '' && (
           <Text
             allowFontScaling={false}
@@ -92,7 +92,7 @@ function Postmark({ place, date, when, wide, u }: { place: string; date: string;
 }
 
 /** ด้านรูปของโปสการ์ด น้องส่งมาจากที่ที่ไปวิ่ง */
-export function PostcardCard({ run, title, place, date, clock, temp, photo, records, width, height }: ComponentProps<Template['Card']>) {
+export function PostcardCard({ run, title, place, date, clock, temp, kcal, photo, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const tall = height / u;
   // สตอรี่มีแถบของแอปทับขอบล่าง ตรงนั้นเหลือแต่กระดาษกับรอยเปรอะ
@@ -114,7 +114,7 @@ export function PostcardCard({ run, title, place, date, clock, temp, photo, reco
       {/* ซ้ายของตราไปรษณีย์ สตอรี่เลื่อนลงให้พ้นแถบของแอป */}
       <Medal records={records} u={u} style={{ left: 84 * u, top: (height > width * 1.5 ? 440 : 84) * u }} />
       <Stamp km={formatKm(run.distance)} u={u} />
-      <Postmark place={place} date={date} when={inline(clock, temp)} wide={!!run.period} u={u} />
+      <Postmark place={place} date={date} when={inline(clock, temp, kcal)} wide={!!run.period} u={u} />
       <View {...motion('pop')} style={{ position: 'absolute', left: 36 * u, bottom: (foot + 158) * u, maxWidth: 960 * u }}>
         <View style={{ paddingLeft: 60 * u, paddingRight: 50 * u, paddingTop: 16 * u, paddingBottom: 24 * u, transform: [{ rotate: '-3deg' }] }}>
           <Svg width="100%" height="100%" viewBox="0 0 600 140" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>

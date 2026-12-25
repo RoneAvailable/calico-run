@@ -205,7 +205,7 @@ export function SeasonFace({ size, season }: { size: number; season: Season }) {
 
 type StatsProps = ComponentProps<Template['Card']> & { top: number; bottom: number; big: number };
 
-export function SeasonStats({ width, run, records, title, place, date, clock, temp, top, bottom, big }: StatsProps) {
+export function SeasonStats({ width, run, records, title, place, date, clock, temp, kcal, top, bottom, big }: StatsProps) {
   const u = width / 1080;
   const km = formatKm(run.distance);
   const time = formatTime(run.activeMs);
@@ -220,7 +220,7 @@ export function SeasonStats({ width, run, records, title, place, date, clock, te
       <Text allowFontScaling={false} style={{ textAlign: 'center', fontFamily: bold ? font.textBold : font.textMed, color: '#FFFFFF', fontSize: n, lineHeight: n * (crowded ? 1.28 : 1.36) }}>{text}</Text>
     ) : null;
   };
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   return (
     <View style={{ position: 'absolute', top, bottom, width, alignItems: 'center', justifyContent: 'center' }}>
       <View {...motion('fade')} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 16 * u }}>

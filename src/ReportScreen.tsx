@@ -1,8 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { useBack } from './back';
+import { BodyScreen } from './BodyScreen';
+import { formatKcal, totalKcal, type Body } from './kcal';
+import { loadBody } from './store';
 import { Button } from './Button';
 import { Chip } from './Chips';
 import { Header } from './Header';
@@ -36,9 +39,21 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
   const scroll = useRef<ScrollViewInstance>(null);
   const [span, setSpan] = useState<Span>(from?.span ?? 'day');
   // เป็นเวลาของรอบวิ่งจริงเสมอ สลับช่วงแล้วจะได้ไม่เจอหน้าว่าง
-  const [at, setAt] = useState(() => from?.at ?? Math.max(...runs.map((run) => run.startedAt)));
+  const [at, setAt] = useState(() => from?.at ?? (runs.length ? Math.max(...runs.map((run) => run.startedAt)) : Date.now()));
   const [picked, setPicked] = useState<number | null>(null);
   const page = Math.min(width - insets.left - insets.right, COLUMN) - space.edge * 2;
+
+  const [profile, setProfile] = useState<Body | null>();
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { loadBody().then(setProfile, () => setProfile(null)); }, []);
+  const all = useMemo(() => report(runs, span, at), [runs, span, at]);
+  const calories = useMemo(() => profile && formatKcal(totalKcal(all.bars.flatMap((b) => b.runs), profile)), [all, profile]);
+  if (editing) {
+    return <BodyScreen body={profile ?? null} width={page} onBack={() => setEditing(false)} onSaved={(next) => { setProfile(next); setEditing(false); }} />;
+  }
+  const edit = profile !== undefined && (
+    <Button rank="link" style={styles.link} label={profile ? 'แก้น้ำหนัก ส่วนสูง อายุ' : 'ใส่น้ำหนัก ดูแคลที่ใช้'} onPress={() => setEditing(true)} />
+  );
 
   function show(nextSpan: Span, nextAt: number) {
     setSpan(nextSpan);
@@ -47,7 +62,6 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
   }
 
   function body() {
-    const all = report(runs, span, at);
     const bar = all.bars.find(({ start }) => start === picked) ?? all.bars.findLast(({ start }) => start <= at)!;
     const filled = all.bars.filter((b) => b.runs.length > 0).reverse();
     const records = RECORDS.flatMap((kind) => {
@@ -101,10 +115,19 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
           <Text style={barlow.large}>{formatKm(all.distance)}</Text> กม.
         </Text>
         <View style={styles.stats}>
-          <Stat value={String(all.count)} label="รอบ" />
-          <Stat value={formatTime(all.activeMs)} label="เวลารวม" />
-          <Stat value={formatPace(pace(all.distance, all.activeMs))} label="เพซเฉลี่ย" />
+          {[
+            ['รอบ', String(all.count)],
+            ['เวลารวม', formatTime(all.activeMs)],
+            ['เพซเฉลี่ย', formatPace(pace(all.distance, all.activeMs))],
+            ...(calories ? [['แคล', calories]] : []),
+          ].map(([label, value]) => (
+            <View key={label} accessible style={calories && page < 360 ? styles.half : styles.flex}>
+              <Text style={barlow.small}>{value}</Text>
+              <Text style={thai.fine}>{label}</Text>
+            </View>
+          ))}
         </View>
+        {edit}
         {span !== 'year' && (
           <Button
             rank="secondary"
@@ -161,6 +184,7 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
             <Image source={pet.face!} style={styles.face} accessible={false} />
             {/* ขึ้นบรรทัดเอง เพราะเบราว์เซอร์ตัดกลางชื่อน้อง */}
             <Text style={styles.emptyText}>{`ยังไม่มีรอยเท้าให้นับเลย\nออกไปวิ่งกับ${pet.name}ก่อนนะ${sound}`}</Text>
+            {edit}
           </View>
         )}
       </View>
@@ -179,15 +203,6 @@ function Arrow({ label, icon, to, onGo }: { label: string; icon: 'back' | 'next'
     >
       <Icon name={icon} />
     </Pressable>
-  );
-}
-
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <View accessible style={styles.flex}>
-      <Text style={barlow.small}>{value}</Text>
-      <Text style={thai.fine}>{label}</Text>
-    </View>
   );
 }
 
@@ -300,7 +315,9 @@ const styles = StyleSheet.create({
   arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.25 },
   total: { ...thai.body, lineHeight: barlow.large.lineHeight },
-  stats: { flexDirection: 'row' },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: space.inside },
+  half: { width: '50%' },
+  link: { alignSelf: 'flex-start', marginTop: space.inside },
   make: { marginTop: space.control },
   picked: { marginTop: space.between },
   sleeper: { position: 'absolute', right: 0, top: 0, width: 52, height: 52 },

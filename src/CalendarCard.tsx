@@ -75,7 +75,7 @@ function Bubble({ words, u }: { words: string; u: number }) {
 }
 
 /** สรุปทั้งเดือนหรือทั้งปีเป็นปฏิทินแขวน น้องเกาะอยู่ขอบบน ใช้ได้เฉพาะการ์ดสรุป (run.period) */
-export function CalendarCard({ run, title, place, date, photo, pictured, width, height }: ComponentProps<Template['Card']>) {
+export function CalendarCard({ run, title, place, date, kcal, photo, pictured, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const { span, bars, count, far } = run.period!;
   const story = height > width * 1.5;
@@ -117,7 +117,7 @@ export function CalendarCard({ run, title, place, date, photo, pictured, width, 
           <Path d={RINGS.map((x) => `M${x} 58V10`).join('')} stroke={color.fur} strokeWidth={8} strokeLinecap="round" />
         </Svg>
         <View {...motion('fade')} style={{ height: HEAD * u, paddingTop: 52 * u, alignItems: 'center', justifyContent: 'center' }}>
-          <Ink size={78 * u} face={font.textBold}>{date}</Ink>
+          <Ink size={(kcal ? 52 : 78) * u} face={font.textBold}>{kcal ? `${date} · ${kcal}` : date}</Ink>
         </View>
         {place !== '' && (
           <View {...motion('fade')} style={{ height: row * u, paddingTop: 10 * u, paddingHorizontal: EDGE * u, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 * u }}>

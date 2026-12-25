@@ -20,6 +20,9 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
+import { formatKcal, totalKcal } from './kcal';
+import { report } from './report';
+import { loadBody } from './store';
 import { useBack } from './back';
 import { Button } from './Button';
 import { askTemp, cardDetails, cleanTemp, inline, localInput, SHOW, type Show } from './cardDetails';
@@ -73,6 +76,7 @@ import {
   nextTurn,
   reshape,
   resized,
+  withKcal,
   type Box,
   type Extra,
   type Face,
@@ -121,6 +125,7 @@ const FACT_LABELS: Record<Fact, string> = {
   date: 'วันที่',
   clock: 'เวลาเริ่ม',
   temp: 'อุณหภูมิ',
+  kcal: 'แคล',
   title: 'ชื่อ',
   place: 'สถานที่',
   stack: 'ตัวเลขเรียงซ้อน',
@@ -269,6 +274,7 @@ export function CardScreen(props: Props) {
   const [unread, setUnread] = useState(false); // เปิดกล่องรูปสติกเกอร์ไม่ได้ ในถาดจึงไม่ครบ
   const [library, setLibrary] = useState<Library>(EMPTY);
   const [turn, setTurn] = useState(0);
+  const [calories, setCalories] = useState('');
 
   const blankFor = (library: Library) => {
     const open = templatesFor(run).filter(({ unlockAt = 0 }) => unlockAt * 1000 <= best);
@@ -280,7 +286,13 @@ export function CardScreen(props: Props) {
       log('เปิดที่แต่งไว้ไม่ได้', error);
       return null;
     };
-    Promise.all([loadDesign(run.id).catch(lost), loadPhoto(run.id).catch(lost), loadCutouts(), loadLibrary(PET_IDS).catch(lost)]).then(([text, photo, { cutouts, trouble }, library]) => {
+    Promise.all([loadDesign(run.id).catch(lost), loadPhoto(run.id).catch(lost), loadCutouts(), loadLibrary(PET_IDS).catch(lost), loadBody().catch(() => null)]).then(([text, photo, { cutouts, trouble }, library, body]) => {
+      if (body) {
+        const rounds = run.period
+          ? report(props.runs, run.period.span === 'month' ? 'day' : 'month', run.startedAt).bars.flatMap((b) => b.runs)
+          : [run];
+        setCalories(`${formatKcal(totalKcal(rounds, body))} แคล`);
+      }
       // แบบที่ล็อกก็รับ ก่อน 0.8.0 ลบรอบแล้วแบบที่ได้แล้วกลับไปล็อก การ์ดที่ทำไว้ต้องหน้าตาเดิม
       const design = readDesign(text, blankFor(library ?? EMPTY), templatesFor(run).map((t) => t.name), FORMATS.map((f) => f.name), PET_IDS);
       // รูปที่เอาออกจากถาดไปแล้วไม่ต้องค้างในการ์ด แต่ถ้ารอบนี้เปิดถาดไม่ได้ อย่าเพิ่งทิ้ง
@@ -314,10 +326,11 @@ export function CardScreen(props: Props) {
     setTurn(turn + 1);
   }
 
-  return old ? <Editor key={turn} {...props} old={old.design} oldPhoto={old.photo} cutouts={cutouts} setCutouts={setCutouts} unread={unread} library={library} change={change} onRestart={restart} /> : <View style={styles.screen} />;
+  return old ? <Editor calories={calories} key={turn} {...props} old={old.design} oldPhoto={old.photo} cutouts={cutouts} setCutouts={setCutouts} unread={unread} library={library} change={change} onRestart={restart} /> : <View style={styles.screen} />;
 }
 
 type EditorProps = Props & {
+  calories: string;
   old: Design;
   oldPhoto: Photo | null;
   cutouts: Cutout[];
@@ -328,7 +341,7 @@ type EditorProps = Props & {
   onRestart(): void;
 };
 
-function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cutouts, setCutouts, unread, library, change: changeSaved, onRestart }: EditorProps) {
+function Editor({ calories, run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cutouts, setCutouts, unread, library, change: changeSaved, onRestart }: EditorProps) {
   const [template, setTemplate] = useState(TEMPLATES.find((t) => t.name === old.template)!);
   const [format, setFormat] = useState(FORMATS.find((f) => f.name === old.format)!);
   const [title, setTitle] = useState(old.title);
@@ -473,12 +486,13 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cuto
   );
   const items = useMemo(() => every.filter((item) => !item.template.period || period), [every]);
   const chosen = items.find(({ key }) => key === mine) ?? items.find(({ key }) => key === template.name)!;
-  const changed = chosen.mine !== undefined && !sameLayout(chosen.mine, { stickers, show });
+  const showKcal = stickers.some((s) => s.kind === 'kcal' && s.on);
+  const original = withKcal(chosen.mine?.stickers ?? STICKERS, showKcal);
+  const changed = chosen.mine !== undefined && !sameLayout({ stickers: original, show: chosen.mine.show }, { stickers, show });
   // แบบของฉันยังจำรูปที่เอาออกจากถาดไปแล้ว บนการ์ดมองไม่เห็นและเอาออกเองไม่ได้ จึงไม่นับ
   const has = (cutout: string) => cutouts.some(({ id }) => id === cutout);
   const real = (s: Sticker) => s.kind !== 'cutout' || unread || has(s.cutout);
   // เทียบและคืนเฉพาะชิ้นบนการ์ด ชิปวันที่กับอุณหภูมิเป็นของที่ผู้ใช้กรอก ไม่ใช่การจัดวาง
-  const original = chosen.mine?.stickers ?? STICKERS;
   const moved = template.stickers === true && !sameLayout({ stickers: original.filter(real), show }, { stickers: stickers.filter(real), show });
   const layout = (): Layout => ({ stickers: latest.current, show });
   /**
@@ -497,7 +511,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cuto
         const { [to]: again, ...rest } = kept.current;
         kept.current = rest;
         const next = again ?? item.mine ?? layout();
-        setStickers(next.stickers);
+        setStickers(withKcal(next.stickers, showKcal));
         setShow(next.show);
         setMine(to);
         setSelected(null);
@@ -507,13 +521,13 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cuto
       setAdding(false);
       setTemplate(item.template);
     },
-    [mine, changed, show],
+    [mine, changed, show, showKcal],
   );
 
   /** วางชิ้นใหม่ทั้งชุด ที่จัดอยู่พักไว้ให้แตะคืนได้จนกว่าจะออกจากการ์ดใบนี้ */
   function rearrange(next: Sticker[]) {
     setAside({ ...aside, [mine]: moved ? latest.current : undefined });
-    setStickers(next);
+    setStickers(withKcal(next, showKcal));
     setSelected(null);
     needPets(next);
   }
@@ -1005,12 +1019,14 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cuto
     date: !details.date,
     clock: !details.clock,
     temp: !details.temp,
+    kcal: !calories,
     medal: !broken.length,
   };
   const pasted = (kind: Fact) => !empty[kind] && stickers.some((s) => s.kind === kind && 'on' in s && s.on);
-  // แบบอื่นวางของไว้ให้แล้ว เลือกได้แค่วันเวลา อากาศ กับตรา
-  const facts = KINDS.filter((kind) => (!period && DETAILS[kind]) || (!empty[kind] && (decorating || kind === 'medal')));
-  const visible = (kind: Fact) => (decorating || kind === 'medal' ? pasted(kind) : !empty[kind]);
+  const kcal = showKcal ? calories : '';
+  const selectable = (kind: Fact) => decorating || kind === 'medal' || kind === 'kcal';
+  const facts = KINDS.filter((kind) => (!period && DETAILS[kind]) || (!empty[kind] && selectable(kind)));
+  const visible = (kind: Fact) => (selectable(kind) ? pasted(kind) : !empty[kind]);
   const records = pasted('medal') ? broken : NO_RECORDS;
   seen.current = decorating ? stickers.filter((s) => ('on' in s ? pasted(s.kind) : s.kind !== 'cutout' || has(s.cutout))) : [];
   const picked = seen.current.find((s) => s.id === selected);
@@ -1062,11 +1078,12 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cuto
         when={when || start}
         show={(mine && kept.current['']?.show) || show} // แบบของแอปกลับไปใช้ค่านี้เมื่อถอดแบบของฉัน
         temp={temp}
+        kcal={kcal}
         uri={uri}
         cutouts={cutouts}
       />
     ),
-    [items, library, choose, chosen.key, best, before, when, temp, uri, cutouts, records],
+    [items, library, choose, chosen.key, best, before, when, temp, kcal, uri, cutouts, records],
   );
   // ทริปสั้นถึงอยุธยาแล้วยังไปต่อถึงเชียงใหม่ได้ จึงยังไม่สุดทริป
   const news = [
@@ -1175,6 +1192,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, cuto
               title={title.trim()}
               place={place.trim()}
               {...details}
+              kcal={kcal}
               layout={{ stickers, cutouts }}
               hands={hands}
               width={cardWidth}

@@ -117,7 +117,7 @@ export function stepCounter() {
 export const STEP_LENGTH = 1609.344 / 1951;
 
 /** ของที่จำจากระยะที่ลู่เคยบอก · step: ก้าววิ่งกี่เมตร · walk: ก้าวเดินยาวเป็นกี่เท่าของคนทั่วไป */
-export type Stride = { step?: number; walk?: number };
+export type Stride = { step?: number; walk?: number; cm?: number };
 
 const WALK_BELOW = 140; // ก้าวต่อนาที
 export const isWalk = (cadence: number) => cadence < WALK_BELOW;
@@ -128,7 +128,7 @@ export const isWalkFit = (v: unknown): v is number => typeof v === 'number' && v
  * ก้าวนี้กี่เมตร คนเดินเร็วขึ้นก้าวก็ยาวขึ้นด้วย ใช้ก้าววิ่งกับคนเดินระยะจะเกินราวหนึ่งในสี่
  * จากงานเดียวกัน: ก้าวต่อไมล์ = 1,949 (ชาย 1,916) + 63.4 x นาทีต่อไมล์ - 14.1 x ส่วนสูงเป็นนิ้ว คิดที่ 163 ซม. กึ่งกลางชายหญิง
  */
-export const strideAt = (cadence: number, { step = STEP_LENGTH, walk = 1 }: Stride) =>
+export const strideAt = (cadence: number, { cm = 163, step = STEP_LENGTH * (cm / 163), walk = cm / 163 }: Stride) =>
   isWalk(cadence) ? 1.56 * (1 - 63.4 / cadence) * walk : step;
 
 /** ก้าวจริงของคนนี้จากระยะที่ลู่บอก หรือ null เมื่อวิ่งสั้นไปหรือนับก้าวได้ไม่ตลอดรอบ */
@@ -146,7 +146,7 @@ export function learnStride(meters: number, guess: number, steps: number, walked
   const length = learnStepLength(meters, steps, activeMs, lostMs);
   if (!length) return known;
   if (walked <= steps * 0.1) return { ...known, step: length };
-  const walk = ((known.walk ?? 1) * meters) / guess;
+  const walk = ((known.walk ?? (known.cm ?? 163) / 163) * meters) / guess;
   return walked >= steps * 0.9 && isWalkFit(walk) ? { ...known, walk } : known;
 }
 

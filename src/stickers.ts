@@ -4,7 +4,7 @@ import { cleanWords, isBubble, isDecor, type DecorId } from './decorList.ts';
 // ในรายการไม่มีข้อความหรือข้อมูลของรอบวิ่ง จึงยกทั้งรายการไปใช้กับการ์ดใบไหนก็ได้
 
 // ของใหม่ต่อท้ายเสมอ ลำดับท้ายต้องตรงกับ STICKERS การ์ดเก่าที่ถูกเติมของใหม่จะได้ยังเท่ากับแบบเดิม
-export const FACTS = ['route', 'distance', 'title', 'place', 'time', 'pace', 'date', 'clock', 'temp', 'medal', 'stack'] as const;
+export const FACTS = ['route', 'distance', 'title', 'place', 'time', 'pace', 'date', 'clock', 'temp', 'medal', 'stack', 'kcal'] as const;
 /** สีหน้าของน้อง ตรงกับชื่อไฟล์ใน assets/pets/moods */
 export const FACES = ['normal', 'happy', 'love', 'funny', 'shocked', 'sleepy', 'sad'] as const;
 /** แบบเส้นของสติกเกอร์เส้นทาง ไม่มีค่าคือเส้นสีของน้องขอบขาวแบบแรกสุด */
@@ -34,6 +34,12 @@ export type Extra = Exclude<What, { on: boolean }>;
 
 /** ตราสถิติ อยู่ที่เดียวกันทั้งการ์ดเปล่า การ์ดเก่า และแบบของฉันที่เก็บไว้ก่อนมีตรา ไม่งั้นการ์ดที่ไม่ได้แตะจะดูเหมือนถูกแก้จากแบบ */
 export const MEDAL: Sticker = { id: 'medal', kind: 'medal', on: true, x: 0.08, y: 0.53, size: 0.8, turn: 0 };
+
+export const KCAL = { id: 'kcal', kind: 'kcal', on: false, x: 0.48, y: 0.405, size: 1, turn: 0 } satisfies Sticker;
+
+// แบบจำตำแหน่ง ส่วนการเปิดแคลเป็นสิทธิ์ของการ์ดแต่ละใบ
+export const withKcal = (stickers: Sticker[], on: boolean) =>
+  stickers.map((s) => s.kind === 'kcal' && s.on !== on ? { ...s, on } : s);
 
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 

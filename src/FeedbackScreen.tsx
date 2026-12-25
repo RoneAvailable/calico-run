@@ -17,8 +17,7 @@ import { cutoutsOf, EMPTY, merge, MOST_MINE, type Library } from './library';
 import { clearLog, log, readLog, type Entry } from './log';
 import { MoodFace } from './MoodFace';
 import { Row } from './Row';
-import type { Stride } from './steps';
-import { codeFor, forgetCode, freeRoom, holdRoom, loadTreadmill, saveTreadmill, triedCode, type Feedback } from './store';
+import { codeFor, forgetCode, freeRoom, holdRoom, loadBody, saveBody, loadTreadmill, saveTreadmill, triedCode, type Feedback } from './store';
 import { EVERYONE, faceIn, keepPet, mood, ownPet, pet, PETS, READY, sound, withoutFace } from './pets';
 import { TEMPLATES } from './templates';
 import { color, radius, space, thai } from './theme';
@@ -431,7 +430,7 @@ async function restoreExtras(file: Extras, have: Extras) {
 }
 
 /** ก้าวบนลู่กับน้องที่เลือก เครื่องที่มีของตัวเองแล้วไม่ไปเปลี่ยนให้ คืนประโยคต่อท้าย */
-async function restoreOwn({ step, walk, pet: id }: Own) {
+async function restoreOwn({ step, walk, pet: id, body }: Own) {
   let said = '';
   try {
     if (id && ownPet() === null) {
@@ -444,6 +443,11 @@ async function restoreOwn({ step, walk, pet: id }: Own) {
     log('กู้น้องกับก้าวบนลู่ไม่ได้', error);
     said = ` · ${mood.cry} น้องที่เลือกกับก้าวบนลู่กู้ได้ไม่ครบ ที่ว่างอาจเต็ม`;
   }
+  try {
+    if (body && !(await loadBody())) await saveBody(body);
+  } catch {
+    said += ' · กู้ข้อมูลคิดแคลไม่ได้ ลองอีกครั้งนะ';
+  }
   return said;
 }
 
@@ -453,7 +457,7 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip, onBack }: { runs:
   const picker = useRef<HTMLInputElement>(null);
   // อ่านไว้ก่อนแตะ Safari ยอมให้แชร์เฉพาะตอนที่เพิ่งแตะ · null คือยังอ่านไม่เสร็จ
   const [extras, setExtras] = useState<Extras | null>(null);
-  const [stride, setStride] = useState<Stride>({});
+  const [settings, setSettings] = useState<Own>({});
   const [lost, setLost] = useState(false); // อ่านแบบหรือรูปสติกเกอร์ไม่ได้ ต้องบอกว่าไฟล์ไม่ครบ
   const mine = extras?.library.mine.length ?? 0;
 
@@ -464,9 +468,9 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip, onBack }: { runs:
       return undefined;
     };
     setLost(false);
-    const [library = EMPTY, { cutouts, trouble }, treadmill] = await Promise.all([loadLibrary(PET_IDS).catch(fail), loadCutouts(), loadTreadmill().catch(() => null)]);
+    const [library = EMPTY, { cutouts, trouble }, treadmill, body] = await Promise.all([loadLibrary(PET_IDS).catch(fail), loadCutouts(), loadTreadmill().catch(() => null), loadBody().catch(() => null)]);
     if (trouble) fail(trouble);
-    setStride({ step: treadmill?.step, walk: treadmill?.walk });
+    setSettings({ step: treadmill?.step, walk: treadmill?.walk, body: body ?? undefined });
     setExtras({ library, cutouts });
   }
   useEffect(() => {
@@ -476,7 +480,7 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip, onBack }: { runs:
   async function backup() {
     setNote('');
     const now = Date.now();
-    const file = new File([packRuns(runs, now, extras!, trip, { best, ...stride, pet: ownPet() ?? undefined })], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
+    const file = new File([packRuns(runs, now, extras!, trip, { best, ...settings, pet: ownPet() ?? undefined })], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
     const sheet = navigator.canShare?.({ files: [file] });
     // Chrome ไม่ยอมแชร์ไฟล์ .json จึงดาวน์โหลดแทน ซึ่งบน Android ไม่ถามว่าจะเก็บที่ไหน
     const kept = !sheet && device.system === 'android' ? 'ไฟล์อยู่ในโฟลเดอร์ดาวน์โหลดของเครื่อง ส่งขึ้น Google Drive ไว้ด้วย เครื่องหายจะได้ยังอยู่นะ' : 'เก็บไฟล์ไว้ในที่ที่หาเจอนะ';
@@ -520,7 +524,8 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip, onBack }: { runs:
         })}
         แล้วรอบวิ่งจะหายหมด สำรองเป็นไฟล์ไว้ ถึงหายก็กู้กลับมาได้{sound}
       </Text>
-      <Button label="สำรองรอบวิ่ง" emoji="📦" style={styles.first} onPress={backup} disabled={!extras || !(runs.length || mine)} />
+      {settings.body && <Text style={thai.fine}>ไฟล์นี้มีน้ำหนักและข้อมูลที่ใส่ไว้คิดแคลด้วยนะ</Text>}
+      <Button label="สำรองรอบวิ่ง" emoji="📦" style={styles.first} onPress={backup} disabled={!extras || !(runs.length || mine || settings.body)} />
       <Button rank="secondary" label="กู้รอบวิ่ง" style={styles.next} onPress={() => picker.current?.click()} disabled={!extras} />
       <input
         ref={picker}

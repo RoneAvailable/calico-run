@@ -4,7 +4,7 @@ import type { Cutout } from './cardStore.ts';
 import { readShow, SHOW, type Show } from './cardDetails.ts';
 import { seasonAt } from './season.ts';
 import { cleanWords, isBubble, isDecor, type DecorPick } from './decorList.ts';
-import { FACTS, MEDAL, readStickers, type Sticker } from './stickers.ts';
+import { FACTS, KCAL, MEDAL, readStickers, type Sticker } from './stickers.ts';
 
 /** หน้าตาของการ์ดแบบ "จัดเอง" ไม่มีรูปถ่ายและข้อความที่พิมพ์ จึงใช้กับรอบไหนก็ได้ */
 export type Layout = { stickers: Sticker[]; show: Show };
@@ -179,7 +179,7 @@ export function sameLayout(a: Layout, b: Layout) {
   return flat(a) === flat(b);
 }
 
-const OFF = FACTS.map((kind): Sticker => (kind === 'medal' ? MEDAL : { id: kind, kind, on: false, x: 0.5, y: 0.5, size: 1, turn: 0 }));
+const OFF = FACTS.map((kind): Sticker => (kind === 'medal' ? MEDAL : kind === 'kcal' ? KCAL : { id: kind, kind, on: false, x: 0.5, y: 0.5, size: 1, turn: 0 }));
 
 /** null คือเสียจนไม่เหลืออะไรให้ใช้ */
 export const readLayout = (old: any, pets: string[]): Layout | null =>

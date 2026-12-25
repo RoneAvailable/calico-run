@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { loadBody, loadTreadmill, saveBody, saveTreadmill } from './store.ts';
 import { changeFeedback, clearDraft, codeFor, finishRun, forgetCode, loadBest, loadDraft, loadFeedback, loadRuns, loadVoice, raiseBest, saveDraft, saveVoice, triedCode, type Draft } from './store.ts';
 import type { Run } from './track.ts';
 
@@ -164,4 +165,29 @@ test('ข้อความที่ยังส่งไม่ผ่านใ�
   fakeDisk({ fails: () => true });
   assert.equal(await codeFor('ข'), await codeFor('ข'), 'ที่เก็บเต็ม');
   await forgetCode();
+});
+
+test('เก็บข้อมูลคิดแคลที่เดียว ลบแล้วค่าลู่ไม่เหลือส่วนสูง', async () => {
+  const { disk } = fakeDisk();
+  const body = { kg: 68.9, cm: 171, age: 47 };
+  await saveBody(body);
+  assert.deepEqual(await loadBody(), body);
+  const t = await loadTreadmill();
+  assert.equal(t.cm, 171);
+  await saveTreadmill({ ...t, indoor: true, step: 0.95 });
+  await saveBody(null);
+  assert.equal(await loadBody(), null);
+  assert.equal((await loadTreadmill()).cm, undefined);
+  assert.deepEqual([...disk.values()], ['{"indoor":true,"step":0.95}']);
+  disk.set('calico:body', '{"kg":2}');
+  assert.equal(await loadBody(), null);
+});
+
+test('เก็บก้าวเดินจากร่างเฉพาะรอบเดียวกันและจำนวนก้าวตรงกัน', async () => {
+  fakeDisk();
+  const { draft, run } = session(0, true);
+  await saveDraft({ ...draft, walked: 321.7, steps: 5234.2 });
+  for (const other of [{ ...run, startedAt: 2 }, { ...run, steps: 5555 }]) assert.equal((await finishRun(other)).walked, undefined);
+  assert.equal((await finishRun(run)).walked, 322);
+  assert.equal((await loadRuns())[0].walked, 322);
 });

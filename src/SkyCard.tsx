@@ -12,7 +12,7 @@ function skyAt(hour: number) {
   return ['คืนนี้ใต้แสงดาว', '#273151', '#56547A', color.fur];
 }
 
-export function SkyCard({ run, width, height, pictured, photo, title, place, date, clock, temp, records }: Scene) {
+export function SkyCard({ run, width, height, pictured, photo, title, place, date, clock, temp, kcal, records }: Scene) {
   const u = width / 1080;
   const story = height > width * 1.5;
   const [phrase, from, to, ink] = skyAt(new Date(run.startedAt).getHours());
@@ -42,7 +42,7 @@ export function SkyCard({ run, width, height, pictured, photo, title, place, dat
       <Caption {...column} x={pictured ? 80 : 264} w={pictured ? 480 : 552} y={top} h={80} bold>{phrase}</Caption>
       <Result {...column} run={run} y={start} w={pictured && marked ? 636 : 920} h={big} />
       <Stats {...column} run={run} y={stats} h={line * 1.5} />
-      <Details {...column} title={title} place={place} when={inline(date, clock, temp)} y={stats + 1.6 * line} h={line} />
+      <Details {...column} title={title} place={place} when={inline(date, clock, temp, kcal)} y={stats + 1.6 * line} h={line} />
       <Friend u={u} x={left + 70} y={cloud - 174} />
       <View {...motion('still')} style={box(u, left, cloud, 380, 160)}>
         <PetCloud width={380 * u} height={160 * u} />

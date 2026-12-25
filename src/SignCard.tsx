@@ -12,7 +12,7 @@ import { color, font } from './theme';
 import { formatKm, formatPace, formatTime, pace, type Run } from './track';
 
 // ทุกขนาดคิดบนการ์ดกว้าง 1080 แล้วคูณ u เหมือน templates.tsx
-type CardProps = { run: Run; title: string; place: string; date: string; clock: string; temp: string; photo: ReactNode; records: RecordKind[]; width: number; height: number };
+type CardProps = { run: Run; title: string; place: string; date: string; clock: string; temp: string; kcal: string; photo: ReactNode; records: RecordKind[]; width: number; height: number };
 
 const FACE = 490;
 const PEEK = FACE * 0.63; // ใต้ตาแมวอยู่ที่ 63% ของไฟล์รูป ต่ำกว่านั้นป้ายบัง
@@ -73,17 +73,17 @@ export const Smudges = memo(function Smudges({ distance, u, bottom }: { distance
 });
 
 /** ป้ายชื่อสถานีรถไฟ ชื่อสถานที่เป็นชื่อสถานี ระยะที่วิ่งเป็นสถานีปลายทาง */
-export function SignCard({ run, title, place, date, clock, temp, photo, records, width, height }: CardProps) {
+export function SignCard({ run, title, place, date, clock, temp, kcal, photo, records, width, height }: CardProps) {
   const u = width / 1080;
   const km = formatKm(run.distance);
   const time = formatTime(run.activeMs);
   const name = place || pet.name;
   const n = letters(name);
   const long = n > 16;
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const small = Math.min(38, 1400 / (letters(title) + 10)) * u;
   // ชื่อกับวันที่อยู่บรรทัดเดียวกันได้ มีเวลาหรืออุณหภูมิด้วยแล้วยาวเกิน จึงแยกบรรทัดและยืดแผ่นล่าง
-  const split = title !== '' && clock + temp !== '';
+  const split = title !== '' && clock + temp + kcal !== '';
   const plate = split ? 256 : 208;
   // สตอรี่มีแถบของแอปทับขอบล่าง ตรงนั้นเหลือแต่เสา
   const tall = 572 + plate + (height > width * 1.5 ? 150 : 56);

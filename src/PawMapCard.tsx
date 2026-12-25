@@ -122,7 +122,7 @@ function Taped({ photo, width, height, u }: { photo: ComponentProps<Template['Ca
 }
 
 /** แผนที่ปิกนิกวาดมือ น้องเดินทิ้งรอยเท้าไว้ตามทางที่วิ่งจริง */
-export function PawMapCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function PawMapCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const tall = height / u;
   // สตอรี่มีแถบของแอปทับขอบบนกับขอบล่าง ตรงนั้นเหลือแต่ของประดับ
@@ -131,7 +131,7 @@ export function PawMapCard({ run, title, place, date, clock, temp, photo, pictur
   const name = title || `แผนที่ล่า${TREAT}ของ${pet.name}`;
   const n = letters(name);
   const km = formatKm(run.distance);
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const column = pictured ? 540 : WIDE;
   const long = n > 26; // ไม่มีรูปแบ่งที่ ชื่อสั้นอยู่บรรทัดเดียว ชื่อยาวขึ้นสองบรรทัด
   const size = pictured ? Math.min(66, 1600 / n) : long ? Math.min(62, 2200 / n) : Math.min(76, 1500 / n);

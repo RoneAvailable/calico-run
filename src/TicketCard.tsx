@@ -65,10 +65,10 @@ export const Punches = memo(function Punches({ distance, u }: { distance: number
 });
 
 /** ตั๋วรถไฟกระดาษแข็งวางทับขอบล่างของรูป */
-export function TicketCard({ run, title, place, date, clock, temp, photo, records, width, height }: ComponentProps<Template['Card']>) {
+export function TicketCard({ run, title, place, date, clock, temp, kcal, photo, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const km = formatKm(run.distance);
-  const rows = (title ? 1 : 0) + (place ? 1 : 0) + (clock || temp ? 1 : 0);
+  const rows = (title ? 1 : 0) + (place ? 1 : 0) + (clock || temp || kcal ? 1 : 0);
   const tall = 572 + rows * ROW;
   const tear = tall - STUB;
   // สตอรี่มีแถบของแอปทับขอบล่าง 150 รอยเจาะอยู่ใต้แถบนั้นได้ แต่ข้อความต้องพ้น
@@ -133,7 +133,7 @@ export function TicketCard({ run, title, place, date, clock, temp, photo, record
               <Ink size={(place.length > 24 ? 36 : 44) * u}>{place}</Ink>
             </Row>
           )}
-          <View style={{ flexDirection: 'row', gap: 72 * u }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: (kcal ? 32 : 72) * u }}>
             {clock !== '' && (
               <Row label="ออกเดินทาง" u={u}>
                 <Ink size={44 * u}>{clock}</Ink>
@@ -144,6 +144,7 @@ export function TicketCard({ run, title, place, date, clock, temp, photo, record
                 <Ink size={44 * u}>{temp}</Ink>
               </Row>
             )}
+            {!!kcal && <Ink size={40 * u}>{kcal}</Ink>}
           </View>
         </View>
         <View {...motion('fade')} style={{ position: 'absolute', left: 48 * u, top: (tear - 214) * u, flexDirection: 'row', alignItems: 'baseline' }}>

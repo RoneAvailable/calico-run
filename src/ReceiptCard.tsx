@@ -44,7 +44,7 @@ function PawMark({ turn, size }: { turn: number; size: number }) {
 }
 
 /** ใบเสร็จของร้านน้อง กิโลละหนึ่งบรรทัด */
-export function ReceiptCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function ReceiptCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const each = useMemo(() => splits(run), [run]); // ลากรูปหนึ่งครั้งวาดใหม่หลายสิบเฟรม
   const u = width / 1080;
   const story = height > width * 1.5;
@@ -96,7 +96,7 @@ export function ReceiptCard({ run, title, place, date, clock, temp, photo, pictu
       ),
     },
     ...(branch ? [words(branch, 30, 46, font.textMed)] : []),
-    ...[date, inline(clock, temp)].filter(Boolean).map((text) => words(text, 28, 42, font.textMed, color.ash)),
+    ...[date, inline(clock, temp, kcal)].filter(Boolean).map((text) => words(text, 28, 42, font.textMed, color.ash)),
     { tall: 26, rule: 'dash' },
     ...(title ? [words(title, 36, 56), { tall: 8 }] : []),
   ];

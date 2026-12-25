@@ -63,7 +63,7 @@ function Reporter({ u }: { u: number }) {
 }
 
 /** หน้าหนึ่งของหนังสือพิมพ์ ชื่อเป็นพาดหัว อุณหภูมิเป็นกรอบอากาศข้างหัวหนังสือ */
-export function NewspaperCard({ run, title, place, date, clock, temp, photo, records, width, height }: ComponentProps<Template['Card']>) {
+export function NewspaperCard({ run, title, place, date, clock, temp, kcal, photo, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const km = formatKm(run.distance);
   const name = `${pet.name}รายวัน`;
@@ -79,9 +79,9 @@ export function NewspaperCard({ run, title, place, date, clock, temp, photo, rec
         <Name size={Math.min(114, 1160 / letters(name)) * u} tint={color.soot}>{name}</Name>
         {temp !== '' && <Weather temp={temp} u={u} />}
       </View>
-      {date + clock !== '' && (
+      {date + clock + kcal !== '' && (
         <View {...motion('fade')} style={{ marginHorizontal: EDGE * u, height: 58 * u, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderBottomWidth: 3 * u, borderColor: color.soot }}>
-          <Ink size={34 * u}>{inline(date && `ฉบับ ${date}`, clock && `ออกวิ่ง ${clock}`)}</Ink>
+          <Ink size={(kcal ? 29 : 34) * u}>{inline(date && `ฉบับ ${date}`, clock && `ออกวิ่ง ${clock}`, kcal)}</Ink>
         </View>
       )}
       <View {...motion('fade')} style={{ paddingHorizontal: EDGE * u, paddingTop: 12 * u }}>

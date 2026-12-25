@@ -7,7 +7,7 @@ import { motion } from './motion';
 import { pet } from './pets';
 import { petSticker } from './petStickers';
 import { Picture } from './Picture';
-import { lean, MEDAL, type Box, type Face, type Fact, type Spot, type Sticker } from './stickers';
+import { lean, KCAL, MEDAL, type Box, type Face, type Fact, type Spot, type Sticker } from './stickers';
 
 const fact = (kind: Fact, x: number, y: number): Sticker => ({ id: kind, kind, on: true, x, y, size: 1, turn: 0 });
 
@@ -23,9 +23,10 @@ export const STICKERS: Sticker[] = [
   fact('date', 0.94, 0.91),
   fact('clock', 0.08, 0.32),
   fact('temp', 0.08, 0.405),
-  // สองอันท้ายเรียงตามที่เพิ่มเข้ามา และค่าเท่ากับที่ readStickers เติมให้การ์ดเก่า การ์ดเก่าจะได้ไม่ดูเหมือนถูกแก้ ของใหม่ต่อท้ายเสมอ
+  // ชิ้นท้ายเรียงตามที่เพิ่มเข้ามา และค่าเท่ากับที่ readStickers เติมให้การ์ดเก่า การ์ดเก่าจะได้ไม่ดูเหมือนถูกแก้ ของใหม่ต่อท้ายเสมอ
   MEDAL,
   { ...fact('stack', 0.5, 0.5), on: false } as Sticker,
+  KCAL,
 ];
 
 export type Pasted = { stickers: Sticker[]; cutouts: Cutout[] };

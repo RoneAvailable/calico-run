@@ -52,13 +52,13 @@ function Fact({ label, value, unit, u }: { label: string; value: string; unit?: 
 }
 
 /** ป้ายติดอกนักวิ่ง ระยะที่วิ่งเป็นเลขประจำตัว */
-export function BibCard({ run, title, place, date, clock, temp, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
+export function BibCard({ run, title, place, date, clock, temp, kcal, photo, pictured, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const story = height > width * 1.5;
   const km = formatKm(run.distance);
   const event = title || `${pet.name} รัน`;
   const n = letters(event);
-  const when = inline(date, clock, temp);
+  const when = inline(date, clock, temp, kcal);
   const mascot = story ? 660 : 600;
   // โพสต์เตี้ย ป้ายเต็มขนาดบังคนในรูป · การย่อหดเข้าหาจุดกลาง จึงเลื่อนชดเชยให้ขอบล่างอยู่ที่เดิม
   const scale = pictured && !story ? 0.82 : 1;
@@ -102,8 +102,8 @@ export function BibCard({ run, title, place, date, clock, temp, photo, pictured,
             <Fact label="เวลา" value={formatTime(run.activeMs)} u={u} />
             <Fact label="เพซ" value={formatPace(pace(run.distance, run.activeMs))} unit="/กม." u={u} />
           </View>
-          <View {...motion('fade')} style={{ position: 'absolute', left: 140 * u, right: 140 * u, top: (COUPON + 14) * u, height: (TALL - COUPON - 28) * u, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Ink size={30 * u} face={font.textBold}>{`${run.period ? `ออกวิ่ง ${run.period.count} รอบ` : raceOf(run.distance)}${sound}`}</Ink>
+          <View {...motion('fade')} style={{ position: 'absolute', left: 140 * u, right: 140 * u, top: (COUPON + 14) * u, height: (TALL - COUPON - 28) * u, flexDirection: kcal ? 'column' : 'row', alignItems: 'center', justifyContent: kcal ? 'center' : 'space-between' }}>
+            <Ink size={(kcal ? 26 : 30) * u} face={font.textBold}>{`${run.period ? `ออกวิ่ง ${run.period.count} รอบ` : raceOf(run.distance)}${sound}`}</Ink>
             {when !== '' && <Ink size={28 * u} tint={color.ash}>{when}</Ink>}
           </View>
           <SafetyPin x={54} y={50} turn={-28} u={u} />

@@ -42,6 +42,7 @@ type CardProps = {
   date: string;
   clock: string;
   temp: string;
+  kcal: string;
   photo: ReactNode;
   pictured: boolean; // ใส่รูปแล้ว ถ้ายัง photo เป็นพื้นสีเปล่า
   width: number;
@@ -99,8 +100,8 @@ function Thai({ children, size, tint, bold }: { children: string; size: number; 
 }
 
 /** วันที่ เวลา อุณหภูมิในบรรทัดเดียว ปิดหมดแล้วไม่เหลือบรรทัดว่าง */
-function When({ date, clock, temp, size, tint }: Pick<CardProps, 'date' | 'clock' | 'temp'> & { size: number; tint: string }) {
-  const text = inline(date, clock, temp);
+function When({ date, clock, temp, kcal, size, tint }: Pick<CardProps, 'date' | 'clock' | 'temp' | 'kcal'> & { size: number; tint: string }) {
+  const text = inline(date, clock, temp, kcal);
   return text !== '' && <Thai size={size} tint={tint}>{text}</Thai>;
 }
 
@@ -142,11 +143,11 @@ const COAT = {
 };
 
 function Calico(props: CardProps) {
-  const { run, title, place, date, clock, temp, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, kcal, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
   // ไม่มีอะไรอยู่ทางซ้ายแล้ว ให้เวลากับเพซเรียงแถวเดียวแทนการเหลือที่ว่าง
-  const bare = title + date + clock + temp === '';
+  const bare = title + date + clock + temp + kcal === '';
   const lift = bare ? 85 : 0;
   const coat = ((place ? 770 : 700) - lift) * u + bottomSpace(props);
   return (
@@ -168,7 +169,7 @@ function Calico(props: CardProps) {
           {title !== '' && <Thai bold size={(letters(title) > 14 ? 48 : 62) * u} tint={color.soot}>{title}</Thai>}
           {/* ครบทุกอันยาวกว่ากรอบของชื่อนิดเดียว ยังไม่ถึงตัวเลขทางขวา */}
           <View style={{ marginRight: -90 * u }}>
-            <When date={date} clock={clock} temp={temp} size={36 * u} tint={color.ash} />
+            <When date={date} clock={clock} temp={temp} kcal={kcal} size={(kcal ? 25 : 36) * u} tint={color.ash} />
           </View>
         </View>
         <View {...motion('fade')} style={[{ position: 'absolute', left: 690 * u, top: 470 * u }, bare && { left: 64 * u, right: 64 * u, top: 490 * u, flexDirection: 'row', justifyContent: 'space-between' }]}>
@@ -184,7 +185,7 @@ function Calico(props: CardProps) {
 }
 
 function Polaroid(props: CardProps) {
-  const { run, title, place, date, clock, temp, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, kcal, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
   const top = (height > width * 1.5 ? 330 : 245) * u;
@@ -201,7 +202,7 @@ function Polaroid(props: CardProps) {
       <View {...motion('fade')} style={{ paddingTop: 28 * u, paddingHorizontal: 12 * u }}>
         {title !== '' && <Thai bold size={50 * u} tint={color.soot}>{title}</Thai>}
         <Where place={place} size={40 * u} tint={color.soot} />
-        <When date={date} clock={clock} temp={temp} size={36 * u} tint={color.ash} />
+        <When date={date} clock={clock} temp={temp} kcal={kcal} size={36 * u} tint={color.ash} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Num hero count value={s.km} unit="กม." size={200 * u} tint={color.soot} />
           <View style={{ alignItems: 'flex-end' }}>
@@ -238,7 +239,7 @@ const Route = memo(function Route({ points, u, bold = 1 }: { points: Point[]; u:
 });
 
 function RouteCard(props: CardProps) {
-  const { run, title, place, date, clock, temp, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, kcal, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
   return (
@@ -257,7 +258,7 @@ function RouteCard(props: CardProps) {
         </Svg>
         {title !== '' && <Thai bold size={50 * u} tint={color.fur}>{title}</Thai>}
         <Where place={place} size={40 * u} tint={color.fur} />
-        <When date={date} clock={clock} temp={temp} size={36 * u} tint={color.pad} />
+        <When date={date} clock={clock} temp={temp} kcal={kcal} size={36 * u} tint={color.pad} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Num count value={s.km} unit="กม." size={106 * u} tint={color.ginger} />
           <Num value={s.time} size={106 * u} tint={color.fur} />
@@ -269,7 +270,7 @@ function RouteCard(props: CardProps) {
 }
 
 function Plain(props: CardProps) {
-  const { run, title, place, date, clock, temp, photo, width, height } = props;
+  const { run, title, place, date, clock, temp, kcal, photo, width, height } = props;
   const u = width / 1080;
   const s = describe(run);
   return (
@@ -303,7 +304,7 @@ function Plain(props: CardProps) {
             <Num value={s.time} size={82 * u} tint={color.fur} />
             <Num value={s.pace} unit="/กม." size={82 * u} tint={color.fur} />
           </View>
-          <When date={date} clock={clock} temp={temp} size={30 * u} tint={color.pad} />
+          <When date={date} clock={clock} temp={temp} kcal={kcal} size={30 * u} tint={color.pad} />
         </View>
       </View>
     </>
@@ -321,7 +322,7 @@ function Label({ u, back, children }: { u: number; back: string; children: React
   );
 }
 
-function StickerCard({ run, title, place, date, clock, temp, photo, width, height, records, layout, hands }: CardProps) {
+function StickerCard({ run, title, place, date, clock, temp, kcal, photo, width, height, records, layout, hands }: CardProps) {
   const u = width / 1080;
   const s = describe(run);
   const route = layout?.stickers.find(({ kind }) => kind === 'route');
@@ -398,6 +399,11 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
           temp: temp !== '' && (
             <Label u={u} back={color.eye}>
               <Thai size={44 * u} tint={color.soot}>{temp}</Thai>
+            </Label>
+          ),
+          kcal: kcal !== '' && (
+            <Label u={u} back={color.pad}>
+              <Thai size={40 * u} tint={color.soot}>{kcal}</Thai>
             </Label>
           ),
           medal: records.length > 0 && <Medal records={records} u={u} />,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { centerOf, covers, FACTS, follow, followPet, LINES, MOST, nextLine, nextTurn, readStickers, reshape, resized, type Fingers, type Spot, type Sticker } from './stickers.ts';
+import { centerOf, covers, FACTS, follow, followPet, LINES, MOST, nextLine, nextTurn, readStickers, withKcal, reshape, resized, type Fingers, type Spot, type Sticker } from './stickers.ts';
 
 const card = { width: 1080, height: 1920 };
 const box = { width: 400, height: 100 };
@@ -98,7 +98,7 @@ test('น้องที่มากับการ์ดเปล่าเป�
   }
 });
 
-const BLANK = FACTS.map((kind): Sticker => ({ ...middle, id: kind, kind, on: kind !== 'stack' }));
+const BLANK = FACTS.map((kind): Sticker => ({ ...middle, id: kind, kind, on: kind !== 'stack' && kind !== 'kcal' }));
 const find = (list: Sticker[], id: string) => list.find((s) => s.id === id)!;
 
 test('แบบเส้นวนครบทุกแบบแล้วกลับมาเหมือนไม่เคยแตะ', () => {
@@ -122,7 +122,7 @@ test('อ่านแบบเส้นกลับมาได้ ค่าเ�
 test('การ์ดที่เก็บไว้ก่อนมี stack ได้ stack ปิดอยู่ท้ายสุด ของเดิมไม่ขยับ', () => {
   const old = BLANK.filter(({ id }) => id !== 'stack').map((s) => ({ ...s, x: 0.3 }));
   assert.deepEqual(readStickers(old, BLANK, []), [...old, find(BLANK, 'stack')]);
-  for (const missing of [['stack'], ['medal', 'stack']]) assert.deepEqual(readStickers(BLANK.filter(({ id }) => !missing.includes(id)), BLANK, []), BLANK, 'การ์ดเปล่าของรุ่นก่อนยังเป็นการ์ดเปล่า');
+  for (const missing of [['kcal'], ['stack', 'kcal'], ['medal', 'stack', 'kcal']]) assert.deepEqual(readStickers(BLANK.filter(({ id }) => !missing.includes(id)), BLANK, []), BLANK, 'การ์ดเปล่าของรุ่นก่อนยังเป็นการ์ดเปล่า');
   // รุ่นแรกสุดเก็บเป็น { ชื่อ: ที่วาง }
   const first = readStickers({ route: { on: true, x: 0.1, y: 0.9 }, pace: { on: false, x: 0, y: 0 } }, BLANK, []);
   assert.deepEqual([find(first, 'route'), find(first, 'stack')], [{ ...find(BLANK, 'route'), x: 0.1, y: 0.9 }, find(BLANK, 'stack')]);
@@ -160,4 +160,10 @@ test('สติกเกอร์ตกแต่ง: ของเสียทิ
   const kept = readStickers(many, BLANK, []).filter((s) => s.kind === 'decor');
   assert.equal(kept.length, MOST);
   assert.deepEqual(kept.map((s) => s.id), Array.from({ length: MOST }, (_, i) => `m${i}`));
+});
+
+test('เปลี่ยนแบบตามตำแหน่งเดิมของแบบ แต่เปิดแคลตามที่กดในใบนี้เท่านั้น', () => {
+  const mine = withKcal(BLANK, true);
+  assert.deepEqual(withKcal(mine, false), BLANK);
+  assert.deepEqual(find(mine, 'kcal'), { ...find(BLANK, 'kcal'), on: true });
 });

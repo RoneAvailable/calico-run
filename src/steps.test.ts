@@ -227,3 +227,14 @@ test('ระยะที่พิมพ์ รับจุด จุลภาค
   for (const bad of ['', ' ', '.', ',', '0', '0.004', '100.1', '-5', '5.2.1', '1,234.5', '1e1', '5 km', 'ห้า', 'Infinity']) assert.equal(readDistance(bad, 'กม.'), null, bad);
   for (const bad of ['', '9', '0.35', '100001']) assert.equal(readDistance(bad, 'เมตร'), null, bad);
 });
+
+test('ปรับเฉพาะก้าวที่ยังไม่จำตามส่วนสูง และจำก้าวเดินจากระยะที่ปรับแล้ว', () => {
+  const cm = 180;
+  for (const cadence of [115, 165]) {
+    assert.ok(Math.abs(strideAt(cadence, { cm }) / strideAt(cadence, {}) - cm / 163) < 1e-9);
+    const known = { walk: 0.9, step: 1 };
+    assert.equal(strideAt(cadence, { ...known, cm }), strideAt(cadence, known));
+  }
+  const learned = learnStride(1440, 1600 * cm / 163, 2300, 2300, 1_200_000, 0, { cm });
+  assert.ok(Math.abs(learned.walk! - 0.9) < 1e-9);
+});

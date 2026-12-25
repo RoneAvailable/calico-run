@@ -30,6 +30,7 @@ export type Run = {
   // มีเฉพาะรอบบนลู่วิ่ง points ว่าง และ steps ไม่มีเมื่อเครื่องนับก้าวไม่ได้
   indoor?: true;
   steps?: number;
+  walked?: number;
   period?: Period; // มีเฉพาะการ์ดสรุป (periodRun ใน report.ts) ไม่ใช่รอบจริง
 };
 

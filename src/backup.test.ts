@@ -77,3 +77,12 @@ test('ระยะรวม ก้าวบนลู่ และน้องท
   assert.deepEqual(unpackOwn('{"best":"9","step":0.91,"pet":"coco"}', ['snow']), { ...none, step: 0.91 });
   assert.deepEqual(unpackOwn('{"best":1e999,"step":9,"walk":9,"pet":["coco"]}', ['coco']), none);
 });
+
+test('ข้อมูลคิดแคลไปกับไฟล์สำรองเท่านั้น ค่าเสียข้ามได้', () => {
+  const body = { kg: 70.3, age: 43, cm: 174 };
+  const text = packRuns([run('1')], 9, undefined, undefined, { body });
+  assert.deepEqual(unpackOwn(text, []).body, body);
+  assert.deepEqual(unpackRuns(text, []), [run('1')]);
+  assert.equal(unpackOwn('{"body":{"kg":500}}', []).body, undefined);
+  assert.equal(unpackOwn(packRuns([], 9), []).body, undefined);
+});
