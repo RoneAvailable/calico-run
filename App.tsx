@@ -222,7 +222,7 @@ export default function App() {
 
   async function finish(run: Run) {
     try {
-      await finishRun(run);
+      run = await finishRun(run);
     } catch (error) {
       log('บันทึกรอบไม่สำเร็จ', error);
       tell('บันทึกไม่สำเร็จ รอบนี้ยังไม่หายไปไหน ลองกดจบการวิ่งอีกครั้งนะ');
