@@ -56,5 +56,6 @@ test('คู่มือไม่พูดถึงของที่เคร�
   for (const text of [android, androidHome]) assert.doesNotMatch(text, /Safari|iPhone|iOS|iCloud|แอปไฟล์|แอปรูปภาพ|บริการหาตำแหน่งที่ตั้ง/);
   assert.match(android, /ไอคอนหน้าที่อยู่เว็บ/);
   assert.doesNotMatch(androidHome, /ไอคอนหน้าที่อยู่เว็บ/);
+  for (const text of [safari, iosChrome, android, androidHome]) assert.match(text, /พักจอ.*กดค้าง/);
   assert.deepEqual(GUIDE, guideFor(SAFARI)); // คอมกับเครื่องที่ไม่รู้จักได้ฉบับ Safari
 });

@@ -5,7 +5,35 @@ import {
   addFix, formatKm, formatPace, formatTime, metersBetween, pace, recentPace,
   resumeTrack, routeShape, startTrack, topSpeed, pauseTrack } from './track.ts';
 import type { Fix, Point, Track } from './track.ts';
-import { hasRoute, stepsAlong } from './track.ts';
+import { hasRoute, missingMeters, stepsAlong } from './track.ts';
+
+test('เติมเฉพาะระยะที่ขาดตามเพซก่อนสัญญาณหาย', () => {
+  const before = { ...addFix(startTrack(T0), fix(0, 0, 0)), distance: 240 };
+  const gap = (sec: number, line: number, distance = 240, ms = 120_000) =>
+    missingMeters({ ...before, distance }, ms, { ...before, seenAt: T0 + sec * 1000, distance: distance + line }, false);
+  assert.equal(gap(60, 40), 0);
+  assert.equal(gap(61, 40), 82);
+  assert.equal(gap(100, 40, 199), 0);
+  assert.equal(gap(100, 40, 200, 119_999), 0);
+  assert.ok(gap(100, 40, 200) > 0);
+  assert.equal(gap(100, 171), 0);
+  assert.equal(gap(100, 170), 30);
+  assert.equal(gap(100, 30, 700), 400);
+  assert.equal(gap(600, 29), 0);
+  const outdoor = (sec: number, m: number) => missingMeters(before, 120_000, addFix(before, fix(sec, m, 0)), false);
+  near(outdoor(200, 190), 210, 0.1);
+  assert.equal(outdoor(200, 400), 0);
+  assert.equal(outdoor(600, 0), 0);
+});
+
+test('ลู่วิ่งไม่นับเวลาที่หายครั้งก่อนในเพซและไม่หักก้าวแรกที่กลับมา', () => {
+  const before = { ...startTrack(T0), distance: 240 };
+  const after = { ...before, seenAt: T0 + 100_000, lostMs: 100_000, distance: 241 };
+  const next = { ...after, seenAt: T0 + 220_000 };
+  assert.equal(missingMeters(before, 120_000, after, true), 200);
+  assert.equal(missingMeters(after, 219_999, next, true), 0);
+  assert.equal(missingMeters(after, 220_000, next, true), 241);
+});
 
 const LAT = 13.7563; // กรุงเทพฯ
 const LNG = 100.5018;

@@ -1,4 +1,4 @@
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, addListener, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import { memo, useEffect, useRef, useState } from 'react';
 import {
@@ -22,6 +22,7 @@ import { Icon } from './Icon';
 import { COLUMN, useLayout } from './layout';
 import { log } from './log';
 import { MoodSpot } from './MoodFace';
+import { Pocket } from './Pocket';
 import { Patch } from './Patches';
 import { loadTreadmill, loadVoice, saveDraft, saveTreadmill, saveVoice, type Draft, type Treadmill } from './store';
 import { faceIn, mood, pet, sound, withoutFace } from './pets';
@@ -34,6 +35,7 @@ import {
   formatPace,
   formatTime,
   LOST_AFTER_MS,
+  missingMeters,
   pace,
   pauseTrack,
   recentPace,
@@ -46,7 +48,8 @@ import { useStepSensor } from './useStepSensor';
 import { canChime, chime, chimeOnTap, closeVoice } from './voice';
 
 // resumedAt เป็น null ตอนพัก
-type Session = Draft & { resumedAt: number | null };
+type Gap = { meters: number; ms: number; until?: number; filled?: true };
+type Session = Draft & { resumedAt: number | null; gap?: Gap };
 
 const SIDE = 264; // ช่องข้อความกับปุ่ม ตอนวางจอแนวนอน
 const UNIT = thai.heading.lineHeight; // บรรทัดคำว่ากิโลเมตร
@@ -60,10 +63,16 @@ const SENSOR_HELP = forDevice({
 });
 
 const IOS = device.system === 'ios';
-const IN_TAB = IOS && !device.home; // ในแท็บ iPhone หยุดเพลงเมื่อเว็บส่งเสียง เปิดจากหน้าจอโฮมไม่หยุด
 
 const elapsed = (s: Session, now: number) =>
   s.activeMs + (s.resumedAt === null ? 0 : Math.max(0, now - s.resumedAt));
+
+function counted(s: Session, track: Draft['track']): Session {
+  const ms = track.seenAt - s.track.seenAt;
+  if (ms <= LOST_AFTER_MS) return { ...s, track };
+  const meters = missingMeters(s.track, elapsed(s, s.track.seenAt), track, !!s.indoor);
+  return { ...s, track, gap: meters ? { meters, ms } : undefined };
+}
 
 function keepDraft(s: Session) {
   const { startedAt, track, indoor, steps, walked } = s;
@@ -92,17 +101,36 @@ export function RunScreen({
   // เพิ่มค่านี้เพื่อเปิด GPS และขอไม่ให้จอดับใหม่ทั้งคู่
   const [watchRound, setWatchRound] = useState(0);
   // Safari เลิกล็อกจอทุกครั้งที่สลับแอป และไม่ขอคืนให้ จึงเปลี่ยน tag เพื่อขอใหม่
-  // การปลดล็อกจะ error ถ้าเบราว์เซอร์ไม่เคยยอม
-  useKeepAwake(`run${watchRound}`, { suppressDeactivateWarnings: true });
+  const [maySleep, setMaySleep] = useState(false);
+  useEffect(() => {
+    const tag = `run${watchRound}`;
+    let closed = false;
+    let release: ReturnType<typeof addListener> | undefined;
+    const stop = () => deactivateKeepAwake(tag).catch(() => {});
+    activateKeepAwakeAsync(tag).then(() => {
+      if (closed) return stop();
+      setMaySleep(false);
+      if (Platform.OS === 'web') release = addListener(tag, () => setMaySleep(true));
+    }).catch(() => {
+      if (!closed) setMaySleep(true);
+    });
+    return () => {
+      closed = true;
+      release?.remove();
+      stop();
+    };
+  }, [watchRound]);
   // Safari จำการปฏิเสธไว้จนกว่าจะโหลดหน้าใหม่ ทั้งที่ permission อาจบอกว่าอนุญาตแล้ว
   const [blocked, setBlocked] = useState(false);
   const [gps, setGps] = useState<{ accuracy: number | null; usable: boolean } | null>(null);
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<'empty' | 'discard' | 'distance' | 'done' | null>(null);
+  const [pocket, setPocket] = useState(false);
   // ปุ่มกลับของเครื่องระหว่างรอบ อยู่หน้านี้ต่อแล้วบอกว่าจบยังไง
   const [staying, setStaying] = useState(false);
   useBack(() => {
-    if (!session) onExit();
+    if (pocket) setPocket(false);
+    else if (!session) onExit();
     else if (notice === 'distance' || notice === 'discard') setNotice(null);
     else if (notice !== 'done') setStaying(true);
     // shortcut: กดกลับสิบครั้งติดโดยไม่แตะจอเลย ครั้งถัดไปออกจากแอป รอบยังอยู่ในเครื่อง เพิ่มเลขนี้ถ้ามีคนเจอจริง
@@ -121,10 +149,10 @@ export function RunScreen({
     const meters = beat.steps * strideAt(beat.cadence, treadmill ?? {});
     setCadence(beat.cadence);
     setSession((s) => {
-      if (!s) return s;
+      if (!s || s.resumedAt === null) return s;
       const track = pauseTrack(s.track, t); // เงียบไปนานแค่ไหนก่อนก้าวนี้
       const walked = (s.walked ?? 0) + (isWalk(beat.cadence) ? beat.steps : 0);
-      return { ...s, steps: (s.steps ?? 0) + beat.steps, walked, track: { ...track, distance: track.distance + meters, seenAt: t } };
+      return counted({ ...s, steps: (s.steps ?? 0) + beat.steps, walked }, { ...track, distance: track.distance + meters, seenAt: t });
     });
   });
 
@@ -132,13 +160,21 @@ export function RunScreen({
   const denied = outdoor && (blocked || permission?.status === Location.PermissionStatus.DENIED);
   const running = session !== null && session.resumedAt !== null;
 
+  const attention = !running || denied || unkept;
+  if (pocket && attention) setPocket(false);
+  useEffect(() => {
+    if (!pocket) return;
+    log('พักจอ');
+    return () => log('เปิดจอ');
+  }, [pocket]);
+
   useEffect(() => {
     loadTreadmill().then(setTreadmill, () => setTreadmill({ indoor: false }));
   }, []);
 
   useEffect(() => {
     if (!canChime) return;
-    loadVoice().catch(() => null).then((saved) => setVoice((old) => old ?? saved ?? !IN_TAB));
+    loadVoice().catch(() => null).then((saved) => setVoice((old) => old ?? saved ?? !IOS));
     return closeVoice;
   }, []);
 
@@ -158,6 +194,22 @@ export function RunScreen({
 
   // null คือไม่ได้กำลังวิ่ง จดเฉพาะตอนสถานะเปลี่ยน
   const silent = session && running ? now - session.track.seenAt > LOST_AFTER_MS : null;
+  const gap = session?.gap;
+  useEffect(() => {
+    if (!gap || gap.until || pocket) return;
+    const until = Date.now() + MINUTE;
+    setSession((s) => s?.gap === gap ? { ...s, gap: { ...gap, until } } : s);
+  }, [gap, pocket]);
+
+  function fillGap() {
+    const t = Date.now();
+    if (!gap?.until || gap.filled || t >= gap.until) return;
+    setSession((s) => s?.gap === gap ? {
+      ...s, gap: { ...gap, filled: true, until: t + 5000 },
+      track: { ...s.track, distance: s.track.distance + gap.meters },
+    } : s);
+    log('เติมระยะช่วงที่หาย', `${Math.round(gap.meters)} ม. · ${Math.round(gap.ms / 1000)} วินาที`);
+  }
   const wasSilent = useRef(false);
   useEffect(() => {
     if (silent === true && !wasSilent.current) log(indoor ? 'ไม่ได้ยินก้าว' : 'สัญญาณ GPS หาย');
@@ -196,7 +248,7 @@ export function RunScreen({
       // ถาม addFix เอง คำว่าพร้อมจะได้ตรงกับเกณฑ์นับระยะจริง และตัดตำแหน่งเก่าเกิน 10 วินาทีทิ้ง
       const usable = addFix(startTrack(Date.now() - 10_000), fix).points.length > 0;
       setGps({ accuracy: fix.accuracy, usable });
-      setSession((s) => (s && s.resumedAt !== null ? { ...s, track: addFix(s.track, fix) } : s));
+      setSession((s) => (s && s.resumedAt !== null ? counted(s, addFix(s.track, fix)) : s));
     };
     if (Platform.OS === 'web') {
       // expo-location บนเว็บไม่ส่ง enableHighAccuracy ให้ Safari จึงได้แค่ตำแหน่งคร่าว ๆ
@@ -284,13 +336,7 @@ export function RunScreen({
     setVoice(on);
     setVoiceNote(
       on
-        ? [
-            // จอเล็กเห็นแค่บรรทัดแรก จึงต้องสั้นพอดีบรรทัดและมีเรื่องสำคัญสุดครบ
-            IN_TAB ? 'ติ๊งต่องทุกกิโล แต่เพลงอาจหยุด' : `${pet.name}จะติ๊งต่องทุกกิโลนะ${sound}`,
-            !IN_TAB && 'ตามด้วยเสียงสั้นเท่าจำนวนกิโล', // ในแท็บเรื่องเพลงสำคัญกว่า ครบสี่บรรทัดแล้วเลขระยะหด
-            IN_TAB && 'เพิ่มแอปไว้หน้าจอโฮม เปิดจากไอคอน เพลงจะไม่หยุด',
-            IOS && 'ถ้าเปิดโหมดเงียบไว้จะไม่ได้ยิน',
-          ].filter(Boolean).join('\n')
+        ? `${pet.name}จะติ๊งต่องทุกกิโลนะ${sound}\n${IOS ? 'ตอนเสียงดัง เพลงจากแอปอื่นอาจหยุด' : 'ตามด้วยเสียงสั้นเท่าจำนวนกิโล'}`
         : `เงียบแล้ว ${pet.name}จะไม่บอกกิโล`,
     );
     saveVoice(on).catch(() => {}); // จำไม่ได้ก็แค่ต้องแตะใหม่รอบหน้า
@@ -301,7 +347,7 @@ export function RunScreen({
     log('พัก');
     setStaying(false);
     sensor.stop();
-    setSession((s) => s && { ...s, activeMs: elapsed(s, t), resumedAt: null, track: pauseTrack(s.track, t) });
+    setSession((s) => s && { ...s, gap: undefined, activeMs: elapsed(s, t), resumedAt: null, track: pauseTrack(s.track, t) });
   }
 
   function finish() {
@@ -404,6 +450,12 @@ export function RunScreen({
   else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร แตะ "เริ่มวิ่ง" แล้วออกตัวได้เลย${sound}`;
   else if (gps?.accuracy && gps.accuracy > 0)
     status = `${pet.name}กำลังดมหาสัญญาณ GPS ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
+  const showGap = gap?.until !== undefined && now < gap.until && !status && !unkept;
+  if (showGap) status = gap.filled
+    ? `เติมแล้ว ${formatKm(gap.meters)} กม.`
+    : short
+      ? `หายไป ${formatTime(gap.ms)} เติมได้ราว ${formatKm(gap.meters)} กม.`
+      : `หายไป ${formatTime(gap.ms)} นาที เติมตามเพซเฉลี่ยได้ ${formatKm(gap.meters)} กม.`;
   const face: Face | undefined =
     faceIn(status) ?? (notice === 'done' || (running && now < cheer.until) ? 'happy' : paused ? 'sleepy' : undefined);
   const unfinished =
@@ -414,18 +466,21 @@ export function RunScreen({
 
   const full = unkept && notice !== 'done' && 'เก็บลงเครื่องไม่ได้ อย่าเพิ่งปิดแอปนะ';
   // เรื่องเสียงแทนได้แค่วิธีเริ่มบนลู่ ซึ่งยาวและยังไม่ได้วิ่ง ข้อความอื่นต้องเห็นเสมอ
-  const told = [!short && unfinished, !(voiceNote && indoor && !session && !short) && status, full, lostMs > 0 && (outdoor ? distance > 0 && !coarse && !denied : steps > 0 && !silent) && lost].filter(Boolean);
+  const told = [!short && unfinished, !(voiceNote && indoor && !session && !short) && status, full, !showGap && lostMs > 0 && (outdoor ? distance > 0 && !coarse && !denied : steps > 0 && !silent) && lost].filter(Boolean);
   // มือถือแนวนอนช่องข้อความเตี้ย แถวบนข้างลำโพงว่างอยู่แล้ว เรื่องเสียงกับรอบที่ค้างจึงไปอยู่ตรงนั้น
-  const aside = short && notice !== 'done' ? voiceNote.replaceAll('\n', ' ') || unfinished : '';
+  const heard = height < 620 && !wide ? voiceNote.split('\n')[0] : voiceNote;
+  const aside = short && notice !== 'done' ? heard.replaceAll('\n', ' ') || unfinished : '';
   // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว และตอนมีเรื่องอื่นต้องอ่าน เหลือที่ให้ข้อความสถานะ ตัวเลขจะได้ไม่หด
   const counting = running ? sensor.state !== 'blocked' && sensor.state !== 'missing' : !session && !denied && !(short && indoor);
   const busy = short ? running && told.length > 0 : voiceNote !== '';
   const keepOn = (height >= 620 || (counting && !busy)) && (
-    <Text style={[styles.keepOn, short ? styles.statusShort : styles.column]}>เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}</Text>
+    <Text style={[styles.keepOn, short ? styles.statusShort : styles.column]}>
+      เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}
+      {running && `${short || wide ? ' ' : '\n'}ใส่กระเป๋า แตะ "พักจอ"`}
+    </Text>
   );
-  // จอเล็กที่มีเรื่องอื่นอยู่เหลือที่ให้เรื่องเสียงแค่บรรทัดแรก ไม่งั้นต้องเลื่อนถึงเห็นครบ
-  const heard = told.length && height < 620 ? voiceNote.split('\n')[0] : voiceNote;
-  const notes = [...told, !short && notice !== 'done' && heard].filter(Boolean).join('\n');
+  const message = width < 450 ? heard.replace(' ถ้าเครื่อง', '\nถ้าเครื่อง').replace(' แต่เพลงจาก', '\nแต่เพลงจาก') : heard;
+  const notes = [...told, !short && notice !== 'done' && message].filter(Boolean).join('\n');
   // เบราว์เซอร์ไม่รู้ว่าชื่อปุ่มเป็นคำเดียว ตัดบรรทัดกลางชื่อ จึงกันไว้ทุกชื่อในเครื่องหมายคำพูด
   const noteText = withoutFace(notes).split('"').map((part, i) => (i % 2 ? <Text key={i} numberOfLines={1}>{`"${part}"`}</Text> : part));
 
@@ -488,7 +543,9 @@ export function RunScreen({
             <Text style={styles.status}>{noteText}</Text>
           )}
           {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
-          <View style={[styles.side, short && styles.sideShort, notice === 'discard' && styles.asking]}>
+          <View style={[styles.side, short && styles.sideShort, showGap && !gap.filled && styles.row, notice === 'discard' && styles.asking]}>
+            {showGap && !gap.filled && <Button rank="link" label="เติมให้" style={styles.fill} onPress={fillGap} />}
+            {running && <Button rank="link" label="พักจอ" disabled={attention || now - session.track.seenAt > MINUTE} style={(short || (showGap && !gap.filled)) && styles.fill} onPress={() => setPocket(true)} />}
             {!session && indoor !== undefined && (
               <View role="group" aria-label="วิ่งที่ไหน" style={styles.places}>
                 <Chip label="วิ่งข้างนอก" selected={!indoor} onPress={() => choose(false)} />
@@ -527,6 +584,7 @@ export function RunScreen({
           </View>
         </View>
       </View>
+      {pocket && <Pocket distance={kmText} time={values[0]} size={heroMax / 2} maySleep={maySleep} onClose={() => setPocket(false)} />}
     </View>
   );
 }

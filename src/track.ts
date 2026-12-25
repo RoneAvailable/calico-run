@@ -71,6 +71,17 @@ export function pauseTrack(track: Track, now: number): Track {
 // 6 ตำแหน่งละเอียดราว 10 ซม. และทำให้ไฟล์รอบวิ่งเล็กลงหนึ่งในสี่
 const round = (degrees: number) => Math.round(degrees * 1e6) / 1e6;
 
+export function missingMeters(before: Track, activeMs: number, after: Track, indoor: boolean) {
+  const silence = after.seenAt - before.seenAt;
+  const counted = activeMs - before.lostMs;
+  if (silence <= 60_000 || counted < 120_000 || before.distance < 200) return 0;
+  const line = indoor ? 0 : after.distance - before.distance;
+  // กลับมาที่เดิมอาจแค่หยุดพัก
+  if (!indoor && line < 30) return 0;
+  const missing = (before.distance * silence) / counted - line;
+  return missing < 30 ? 0 : Math.min(missing, (4 * silence) / 1000);
+}
+
 export function addFix(track: Track, fix: Fix): Track {
   // iOS ส่งตำแหน่งเก่าที่จำไว้มาก่อนเสมอ และส่ง accuracy ติดลบเมื่อค่าใช้ไม่ได้
   if (fix.t < track.since || fix.t < track.seenAt) return track;

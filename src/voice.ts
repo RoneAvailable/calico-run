@@ -20,8 +20,8 @@ const wait = (ms: number) => new Promise<null>((done) => setTimeout(done, ms, nu
 
 function openContext() {
   try {
-    // เปิดจากหน้าจอโฮมแล้วเพลงเล่นต่อใต้เสียงนี้ ต้องตั้งก่อนสร้าง AudioContext (Safari 16.4 ขึ้นไป)
-    (navigator as { audioSession?: { type: string } }).audioSession!.type = 'ambient';
+    // ช่องเดียวกับวิดีโอ แบบ ambient ที่เพลงเล่นต่อได้ เงียบสนิทบน iPhone จริง (iOS 18.7) ต้องตั้งก่อนสร้าง AudioContext
+    (navigator as { audioSession?: { type: string } }).audioSession!.type = 'playback';
   } catch {
     // เบราว์เซอร์อื่นไม่มี และไม่ต้องใช้
   }
