@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { Cutout } from './cardStore';
+import { Decor } from './Decor';
+import { decorSize } from './decorList';
 import { motion } from './motion';
 import { pet } from './pets';
 import { petSticker } from './petStickers';
@@ -103,7 +105,7 @@ export function PetFace({ id, face, style }: { id: string; face: Face; style: St
 }
 
 /** วางสติกเกอร์ที่เปิดไว้และมีเนื้อหา ไม่ส่ง layout ได้แบบตั้งต้น จับได้เมื่อส่ง hands มา */
-export function StickerLayer({ facts, layout, hands, ...card }: Box & { facts: Record<Fact, ReactNode>; layout?: Pasted; hands?: Hands }) {
+export function StickerLayer({ facts, layout, hands, km, ...card }: Box & { facts: Record<Fact, ReactNode>; layout?: Pasted; hands?: Hands; km?: string }) {
   const u = card.width / 1080;
 
   function draw(sticker: Sticker) {
@@ -124,6 +126,13 @@ export function StickerLayer({ facts, layout, hands, ...card }: Box & { facts: R
             <Picture source={cutout} style={{ width: cutout.width * scale, height: cutout.height * scale }} />
           </View>
         )
+      );
+    }
+    if (sticker.kind === 'decor') {
+      return (
+        <View {...motion('pop')}>
+          <Decor id={sticker.decor} words={sticker.words} size={decorSize(sticker.decor) * u} km={km} />
+        </View>
       );
     }
     return sticker.on && facts[sticker.kind];

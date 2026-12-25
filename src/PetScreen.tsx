@@ -2,11 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBack } from './back';
+import { Header } from './Header';
 import { COLUMN, useLayout } from './layout';
-import { choosePet, chosen, EVERYONE, mood, NOT_READY_FACE, PETS, READY, type Pet } from './pets';
-import { color, font } from './theme';
+import { choosePet, chosen, EVERYONE, NOT_READY_FACE, ownPet, PETS, READY, type Pet } from './pets';
+import { color, font, radius, space, thai } from './theme';
 
-const GAP = 12;
+const GAP = space.control;
 
 /** เลือกน้องที่จะวิ่งด้วย สีและหน้าทั้งแอปเปลี่ยนตาม */
 export function PetScreen({ onBack }: { onBack(): void }) {
@@ -15,21 +16,16 @@ export function PetScreen({ onBack }: { onBack(): void }) {
   const [offline, setOffline] = useState(false);
   const pick = async (id: string) => setOffline(!(await choosePet(id)));
   const { width, wide } = useLayout();
-  const page = Math.min(width - insets.left - insets.right, wide ? 900 : COLUMN) - 40;
+  const page = Math.min(width - insets.left - insets.right, wide ? 900 : COLUMN) - space.edge * 2;
   const columns = Math.max(2, Math.floor((page + GAP) / (170 + GAP)));
   const size = Math.floor((page - GAP * (columns - 1)) / columns);
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24, alignItems: 'center' }}>
       <View style={{ width: page }}>
-        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="กลับ" style={styles.back}>
-          <Text style={styles.backText}>🏠 กลับ</Text>
-        </Pressable>
-        <Text style={styles.title} accessibilityRole="header">
-          วันนี้วิ่งกับใครดี 🐾
-        </Text>
-        <Text style={[styles.small, { textAlign: 'left' }]} accessibilityLiveRegion="polite">
-          {offline ? `${mood.shock} ตอนนี้ไม่มีเน็ต เปลี่ยนน้องไม่ได้ ต่อเน็ตแล้วแตะใหม่นะ` : 'เลือกแล้วสีและหน้าทั้งแอปจะเปลี่ยนตาม การ์ดที่ทำไว้ก็เปลี่ยนสีด้วย รอบวิ่งเดิมยังอยู่ครบ'}
+        <Header title="วันนี้วิ่งกับใครดี" onBack={onBack} />
+        <Text style={thai.fine} accessibilityLiveRegion="polite">
+          {offline ? 'ตอนนี้ไม่มีเน็ต เปลี่ยนน้องไม่ได้ ต่อเน็ตแล้วแตะใหม่นะ' : ownPet() === null && 'เลือกแล้วสีและหน้าทั้งแอปจะเปลี่ยนตาม การ์ดที่ทำไว้ก็เปลี่ยนสีด้วย รอบวิ่งเดิมยังอยู่ครบ'}
         </Text>
         <View style={styles.grid}>
           <Choice id={EVERYONE} name="ทุกตัว" trait="สลับน้องให้วันละตัว" size={size} onPick={pick}>
@@ -68,44 +64,24 @@ function Choice({ id, name, trait, pet, size, onPick, children }: {
       accessibilityRole="button"
       accessibilityLabel={ready ? name : `${name} ยังไม่พร้อม`}
       aria-pressed={on}
-      style={({ pressed }) => [
-        styles.card,
-        { width: size, backgroundColor: (ready && pet?.palette.padSoft) || color.padSoft },
-        on && styles.on,
-        pressed && { opacity: 0.7 },
-      ]}
+      style={({ pressed }) => [{ width: size }, pressed && { opacity: 0.7 }]}
     >
-      <View style={[styles.face, { height: size * 0.76 }]}>
+      <View style={[styles.face, { height: size * 0.84, backgroundColor: (ready && pet?.palette.padSoft) || color.padSoft }, on && styles.on]}>
         {children}
         {!ready && <Text style={[styles.band, { width: size * 1.3 }]}>ยังไม่พร้อม</Text>}
       </View>
       <Text style={styles.name}>{name}</Text>
-      <Text style={styles.small}>{on ? 'กำลังวิ่งด้วยกัน' : ready ? trait : 'รอวาดหน้าน้องก่อน'}</Text>
+      <Text style={thai.fine}>{on ? 'กำลังวิ่งด้วยกัน' : ready ? trait : 'รอวาดหน้าน้องก่อน'}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
-  back: { alignSelf: 'flex-start', minWidth: 44, minHeight: 44, justifyContent: 'center' },
-  backText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
-  title: { fontFamily: font.textBold, fontSize: 26, lineHeight: 42, color: color.soot },
-  small: { fontFamily: font.text, fontSize: 14, lineHeight: 22, color: color.ash, textAlign: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP, marginTop: 16 },
-  card: { paddingTop: 6, paddingBottom: 14, borderRadius: 26, borderWidth: 3, borderColor: 'transparent', alignItems: 'center', overflow: 'hidden' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: space.edge, marginTop: space.control },
+  face: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 3, borderColor: 'transparent', borderRadius: radius.box },
   on: { borderColor: color.soot },
-  face: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   crowd: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
-  band: {
-    position: 'absolute',
-    paddingVertical: 4,
-    backgroundColor: color.soot,
-    transform: [{ rotate: '-10deg' }],
-    fontFamily: font.textBold,
-    fontSize: 16,
-    lineHeight: 26,
-    textAlign: 'center',
-    color: color.fur,
-  },
-  name: { fontFamily: font.textBold, fontSize: 19, lineHeight: 31, color: color.soot },
+  band: { ...thai.label, position: 'absolute', paddingVertical: 4, backgroundColor: color.soot, transform: [{ rotate: '-10deg' }], textAlign: 'center', color: color.fur },
+  name: { ...thai.label, fontFamily: font.textBold, marginTop: space.inside },
 });

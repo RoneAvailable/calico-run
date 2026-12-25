@@ -2,40 +2,43 @@ import { useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBack } from './back';
-import type { Trip } from './journey';
+import { Button } from './Button';
+import { Header } from './Header';
+import { FIRST_TRIP, isFirstTrip, nextTrip, tripKm, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
-import { mood } from './pets';
-import { findPlaces, placeName, provinceOf, route, type Station } from './railway';
-import { color, font } from './theme';
+import { sound } from './pets';
+import { findPlaces, placeName, provinceOf, route, stationName } from './railway';
+import { barlow, color, font, radius, space, thai } from './theme';
 import { formatKm } from './track';
 
-const SIDES = [
-  { side: 'from', label: 'ต้นทาง' },
-  { side: 'to', label: 'ปลายทาง' },
-] as const;
-type Side = (typeof SIDES)[number]['side'];
+const POPULAR = ['อยุธยา', 'ลพบุรี', 'นครปฐม', 'พิษณุโลก', 'ขอนแก่น', 'เชียงใหม่'];
 
-/** meters คือระยะที่วิ่งมาแล้วบนเส้นปัจจุบัน */
-type Props = { trip: Trip; arrived: boolean; meters: number; onGo(trip: Trip): void; onBack(): void };
+/** meters คือระยะที่วิ่งมาแล้วบนทริปปัจจุบัน ran คือเคยวิ่งแล้ว ยังไม่เคยก็ไม่มีระยะให้ห่วง */
+type Props = { trip: Trip; arrived: boolean; meters: number; ran: boolean; onGo(trip: Trip): void; onBack(): void };
 
-/** เลือกจังหวัดต้นทางและปลายทางของขบวน */
-export function TripScreen({ trip, arrived, meters, onGo, onBack }: Props) {
+/** ถึงปลายทางแล้ว ขบวนจอดอยู่ที่นั่น จึงตั้งขากลับไว้ให้ก่อน ยกเว้นทริปแรกแบบสั้นที่ไปต่อได้ */
+function firstPair(trip: Trip, arrived: boolean) {
+  if (!arrived) return { from: trip.from, to: trip.to };
+  return isFirstTrip(trip) && trip.to !== FIRST_TRIP.to ? { from: FIRST_TRIP.from, to: FIRST_TRIP.to } : { from: trip.to, to: trip.from };
+}
+
+/** เลือกปลายทางของขบวน ต้นทางพับไว้เพราะแทบไม่มีใครเปลี่ยน */
+export function TripScreen({ trip, arrived, meters, ran, onGo, onBack }: Props) {
   const insets = useSafeAreaInsets();
   useBack(onBack);
   const { short, wide } = useLayout();
-  // ถึงปลายทางแล้ว ขบวนจอดอยู่ที่นั่น จึงตั้งขากลับไว้ให้ก่อน
-  const [pair, setPair] = useState(arrived ? { from: trip.to, to: trip.from } : { from: trip.from, to: trip.to });
-  const [side, setSide] = useState<Side>(arrived ? 'to' : 'from');
+  const [pair, setPair] = useState(firstPair(trip, arrived));
+  const [side, setSide] = useState<'from' | 'to'>('to');
   const [query, setQuery] = useState('');
 
-  const lines = findPlaces(query);
+  const other = side === 'from' ? 'to' : 'from';
+  const picked = nextTrip(trip, meters, pair.from, pair.to, Date.now());
   const stations = route(pair.from, pair.to);
   const same = !arrived && pair.from === trip.from && pair.to === trip.to;
-  const losing = !same && !arrived && meters > 0;
-
-  const other = side === 'from' ? 'to' : 'from';
-  // สถานีอื่นในจังหวัดเดียวกับอีกฝั่งกดไม่ได้ จะได้ไม่มีเส้นทางที่ต้นทางกับปลายทางเป็นจังหวัดเดียวกัน
-  const blocked = ({ name, province }: Station) => name !== pair[other] && province === provinceOf(pair[other]);
+  const onward = picked.since === trip.since;
+  const losing = !same && !arrived && !onward && meters > 0;
+  // อีกฝั่งเป็นหนึ่งในหกที่นี้ ใช้กรุงเทพแทน จะได้ไม่ชวนไปที่เดิม
+  const places = query.trim() ? findPlaces(query).map(({ name }) => name) : POPULAR.map((name) => (name === pair[other] ? 'กรุงเทพ' : name));
 
   function pick(name: string) {
     // แตะสถานีเดียวกับอีกฝั่ง คือสลับต้นทางกับปลายทาง
@@ -47,53 +50,12 @@ export function TripScreen({ trip, arrived, meters, onGo, onBack }: Props) {
 
   const top = (
     <View style={styles.column}>
-      <View style={styles.head}>
-        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="กลับ" style={styles.back}>
-          <Text style={styles.strong}>🚂 กลับ</Text>
-        </Pressable>
-        <Text style={styles.title} accessibilityRole="header">
-          ขบวนนี้ไปไหนดี 🎫
+      <Header title={side === 'to' ? 'ไปไหนดี' : 'ออกจากไหนดี'} onBack={onBack} />
+      <View style={styles.other}>
+        <Text style={[thai.body, styles.shrink]}>
+          {side === 'to' ? 'ออกจาก' : 'ไป'} {placeName(pair[other])}
         </Text>
-      </View>
-      <View style={styles.slots}>
-        {SIDES.map((s) => (
-          <Pressable
-            key={s.side}
-            onPress={() => setSide(s.side)}
-            accessibilityRole="button"
-            accessibilityLabel={`${s.label} ${placeName(pair[s.side])}`}
-            aria-pressed={side === s.side}
-            style={[styles.slot, side === s.side && styles.slotOn]}
-          >
-            <Text style={styles.small}>{s.label}</Text>
-            <Text numberOfLines={1} style={styles.strong}>{placeName(pair[s.side])}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
-
-  const bottom = (
-    <View style={styles.bottom}>
-      <View style={styles.column}>
-        <Text style={styles.strong}>
-          ระยะทาง <Text style={styles.km}>{stations[stations.length - 1].km}</Text> กม. · {stations.length} สถานี
-        </Text>
-        <Text style={styles.small}>
-          เส้นใหม่เริ่มที่ 0 กม. นับเฉพาะรอบหลังจากนี้
-          {/* มือถือแนวนอนมีที่ให้สองบรรทัด คำเตือนสำคัญกว่า */}
-          {!(short && losing) && ' รอบเก่ากับแบบการ์ดยังอยู่ครบ'}
-        </Text>
-        {losing && <Text style={[styles.small, styles.warn]}>เส้นเดิม {formatKm(meters)} กม. จะจบ ต่อไม่ได้แล้ว</Text>}
-        <Pressable
-          onPress={() => onGo({ ...pair, since: Date.now() })}
-          disabled={same}
-          accessibilityRole="button"
-          accessibilityLabel={same ? 'กำลังวิ่งเส้นนี้อยู่' : 'ออกเดินทาง'}
-          style={({ pressed }) => [styles.go, short && styles.goShort, (pressed || same) && { opacity: 0.5 }]}
-        >
-          <Text style={styles.goText}>{same ? 'กำลังวิ่งเส้นนี้อยู่ 🐾' : 'ออกเดินทาง 🚂'}</Text>
-        </Pressable>
+        <Button rank="link" label="เปลี่ยน" name={side === 'to' ? 'เปลี่ยนต้นทาง' : 'เปลี่ยนปลายทาง'} onPress={() => setSide(other)} />
       </View>
     </View>
   );
@@ -104,52 +66,66 @@ export function TripScreen({ trip, arrived, meters, onGo, onBack }: Props) {
         value={query}
         onChangeText={setQuery}
         accessibilityLabel="ค้นหาจังหวัด"
-        placeholder="ค้นหาจังหวัด เช่น ขอนแก่น"
+        placeholder="ค้นหาจังหวัดอื่นที่รถไฟไปถึง"
         placeholderTextColor={color.ash}
         autoCorrect={false}
         style={styles.input}
       />
-      <Text style={styles.small}>มีเฉพาะจังหวัดที่ทางรถไฟต่อถึงกันนะ</Text>
-      {lines.length === 0 && (
-        <Text style={[styles.strong, styles.none]} accessibilityLiveRegion="polite">
-          ไม่เจอจังหวัดนี้ {mood.cry} รถไฟอาจยังไปไม่ถึง
+      {places.length === 0 && (
+        <Text style={thai.body} accessibilityLiveRegion="polite">
+          ไม่เจอจังหวัดนี้ รถไฟอาจยังไปไม่ถึงนะ{sound}
         </Text>
       )}
-      {lines.map(({ name, places }) => (
-        <View key={name}>
-          <Text style={styles.line} accessibilityRole="header">
-            {name}
-          </Text>
-          <View style={styles.places}>
-            {places.map((place) => (
-              <Place
-                key={place.name}
-                place={place}
-                wide={wide && !short}
-                role={SIDES.find((s) => pair[s.side] === place.name)?.label}
-                off={blocked(place) ? `จ.เดียวกับ${SIDES.find((s) => s.side === other)!.label}` : undefined}
-                onPick={pick}
-              />
-            ))}
-          </View>
-        </View>
-      ))}
+      <View style={styles.places}>
+        {places.map((name) => (
+          <Place
+            key={name}
+            name={name}
+            from={pair[other]}
+            wide={wide && !short}
+            named={query.trim() !== ''}
+            on={name === pair[side]}
+            // จังหวัดเดียวกันสองสถานีเป็นคู่กันไม่ได้
+            off={name !== pair[other] && provinceOf(name) === provinceOf(pair[other])}
+            onPick={pick}
+          />
+        ))}
+      </View>
     </ScrollView>
   );
 
-  const edges = { paddingLeft: insets.left, paddingRight: insets.right };
+  const bottom = (
+    <View style={styles.bottom}>
+      <View style={styles.column}>
+        <Text style={thai.label}>
+          {placeName(pair.from)} → {placeName(pair.to)} <Text style={barlow.small}>{tripKm(stations[stations.length - 1].km)}</Text>
+          {'\u00A0'}กม.
+        </Text>
+        {/* มือถือแนวนอนมีที่ให้บรรทัดเดียว คำเตือนสำคัญกว่า */}
+        {ran && !same && !(short && losing) && (
+          <Text style={thai.fine}>
+            {onward ? `${formatKm(meters)} กม. ที่วิ่งมาแล้วไปด้วยกัน ไม่ต้องเริ่มใหม่` : 'เริ่มนับใหม่ที่ 0 กม. รอบเก่ากับแบบการ์ดยังอยู่ครบ'}
+          </Text>
+        )}
+        {losing && <Text style={[thai.fine, styles.warn]}>ทริปเดิม {formatKm(meters)} กม. จะจบ ต่อไม่ได้แล้ว</Text>}
+        <Button label={same ? 'กำลังวิ่งทริปนี้อยู่' : 'ออกเดินทาง'} emoji={same ? undefined : '🚂'} disabled={same} style={styles.go} onPress={() => onGo(picked)} />
+      </View>
+    </View>
+  );
+
+  const edges = { paddingTop: insets.top + 4, paddingLeft: insets.left, paddingRight: insets.right };
   if (short)
     return (
       <View style={[styles.page, styles.row, edges]}>
-        <View style={[styles.left, { paddingTop: insets.top }]}>
+        <View style={styles.flex}>
           <ScrollView>{top}</ScrollView>
           {bottom}
         </View>
-        <View style={[styles.flex, { paddingTop: insets.top }]}>{list}</View>
+        <View style={styles.flex}>{list}</View>
       </View>
     );
   return (
-    <View style={[styles.page, edges, { paddingTop: insets.top + 4 }]}>
+    <View style={[styles.page, edges]}>
       {top}
       {list}
       {bottom}
@@ -157,19 +133,26 @@ export function TripScreen({ trip, arrived, meters, onGo, onBack }: Props) {
   );
 }
 
-/** off คือเหตุผลที่เลือกสถานีนี้ไม่ได้ */
-function Place({ place: { name, province }, wide, role, off, onPick }: { place: Station; wide: boolean; role?: string; off?: string; onPick(name: string): void }) {
+/** named คือบอกชื่อสถานีด้วย ค้นเจอหลายที่ชื่อคล้ายกันจะได้เลือกถูก */
+function Place({ name, from, wide, named, on, off, onPick }: { name: string; from: string; wide: boolean; named: boolean; on: boolean; off: boolean; onPick(name: string): void }) {
+  const { km } = route(from, name).at(-1)!;
   return (
     <Pressable
       onPress={() => onPick(name)}
-      disabled={off !== undefined}
+      disabled={off}
       accessibilityRole="button"
-      accessibilityLabel={`${province} สถานี${name}${role ? ` เป็น${role}อยู่` : off ? ` เลือกไม่ได้ ${off}` : ''}`}
-      aria-pressed={role !== undefined}
-      style={({ pressed }) => [styles.place, wide && styles.placeWide, role && styles.placeOn, off && styles.placeOff, pressed && { opacity: 0.7 }]}
+      aria-pressed={on}
+      style={({ pressed }) => [styles.place, wide && styles.placeWide, on && styles.placeOn, pressed && styles.pressed]}
     >
-      <Text style={[styles.strong, off && styles.nameOff]}>{placeName(name)}</Text>
-      <Text style={[styles.small, role && { color: color.soot }]}>{role ?? off ?? (placeName(name) === province ? `สถานี${name}` : `จ.${province}`)}</Text>
+      <Text style={thai.label}>{placeName(name)}</Text>
+      {off || name === from ? (
+        <Text style={thai.fine}>{off ? 'อยู่จังหวัดเดียวกัน เลือกคู่กันไม่ได้' : 'แตะเพื่อสลับต้นทางกับปลายทาง'}</Text>
+      ) : (
+        <Text style={styles.far}>
+          <Text style={barlow.medium}>{tripKm(km)}</Text> กม.
+        </Text>
+      )}
+      {named && !off && name !== from && <Text style={thai.fine}>{placeName(name) === provinceOf(name) ? stationName(name) : `จังหวัด${provinceOf(name)}`}</Text>}
     </Pressable>
   );
 }
@@ -178,31 +161,19 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
   row: { flexDirection: 'row' },
   flex: { flex: 1 },
-  left: { width: '50%', borderRightWidth: 1, borderColor: color.line },
-  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 20 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  back: { minWidth: 44, minHeight: 44, justifyContent: 'center' },
-  title: { flexShrink: 1, fontFamily: font.textBold, fontSize: 20, lineHeight: 32, color: color.soot },
-  strong: { fontFamily: font.textBold, fontSize: 16, lineHeight: 26, color: color.soot },
-  small: { fontFamily: font.text, fontSize: 14, lineHeight: 22, color: color.ash },
-  warn: { fontFamily: font.textBold, color: color.soot },
-  slots: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 10 },
-  slot: { flex: 1, minHeight: 56, paddingVertical: 2, paddingHorizontal: 10, borderRadius: 18, borderWidth: 3, borderColor: color.line },
-  slotOn: { borderColor: color.soot, backgroundColor: color.padSoft },
-  list: { paddingTop: 10, paddingBottom: 20 },
+  shrink: { flexShrink: 1 },
+  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: space.edge },
+  other: { flexDirection: 'row', alignItems: 'center', gap: space.control },
+  list: { paddingTop: space.inside, paddingBottom: space.edge, gap: space.control },
   // ตัวหนังสือในช่องพิมพ์เล็กกว่า 16 แล้ว Safari จะซูมหน้าเอง
-  input: { minHeight: 48, marginBottom: 4, paddingHorizontal: 16, borderWidth: 2, borderColor: color.line, borderRadius: 16, fontFamily: font.text, fontSize: 17, color: color.soot },
-  none: { marginTop: 16, textAlign: 'center' },
-  line: { marginTop: 14, marginBottom: 6, fontFamily: font.textBold, fontSize: 18, lineHeight: 30, color: color.soot },
-  places: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  place: { width: '48%', minHeight: 56, paddingVertical: 5, paddingHorizontal: 9, borderRadius: 16, borderWidth: 2, borderColor: 'transparent', backgroundColor: color.padSoft },
-  placeWide: { width: '32%' },
-  placeOn: { borderColor: color.soot, backgroundColor: color.pad },
-  placeOff: { borderColor: color.line, backgroundColor: color.fur },
-  nameOff: { fontFamily: font.text, color: color.ash },
-  bottom: { paddingTop: 6, paddingBottom: 8, borderTopWidth: 1, borderColor: color.line },
-  km: { fontFamily: font.num, fontSize: 22 },
-  go: { minHeight: 52, marginTop: 6, borderRadius: 18, backgroundColor: color.ginger, alignItems: 'center', justifyContent: 'center' },
-  goShort: { minHeight: 46, marginTop: 4 },
-  goText: { fontFamily: font.textBold, fontSize: 20, lineHeight: 32, color: color.soot },
+  input: { minHeight: 48, paddingHorizontal: 14, borderWidth: 1.5, borderColor: color.ash, borderRadius: radius.box, fontFamily: font.text, fontSize: thai.body.fontSize, color: color.soot },
+  places: { flexDirection: 'row', flexWrap: 'wrap', gap: space.inside },
+  place: { flexBasis: '45%', flexGrow: 1, maxWidth: '50%', paddingVertical: space.inside, paddingHorizontal: 14, borderWidth: 2, borderColor: color.line, borderRadius: radius.box },
+  placeWide: { flexBasis: '30%', maxWidth: '33%' },
+  placeOn: { borderColor: color.soot },
+  pressed: { opacity: 0.5 },
+  far: { ...thai.body, lineHeight: barlow.medium.lineHeight },
+  bottom: { paddingVertical: space.inside, borderTopWidth: 1, borderColor: color.line },
+  warn: { fontFamily: font.textBold, color: color.soot },
+  go: { marginTop: space.inside },
 });

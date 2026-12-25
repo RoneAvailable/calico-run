@@ -14,17 +14,20 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBack } from './back';
 import { Button } from './Button';
+import { Chip } from './Chips';
 import { device, forDevice, LOCATION_SETTING } from './device';
 import { DistanceQuestion } from './DistanceQuestion';
+import { Header } from './Header';
+import { Icon } from './Icon';
 import { COLUMN, useLayout } from './layout';
 import { log } from './log';
 import { MoodSpot } from './MoodFace';
 import { Patch } from './Patches';
 import { loadTreadmill, loadVoice, saveDraft, saveTreadmill, saveVoice, type Draft, type Treadmill } from './store';
-import { faceIn, mood, pet, sound } from './pets';
+import { faceIn, mood, pet, sound, withoutFace } from './pets';
 import { isWalk, learnStride, strideAt } from './steps';
 import type { Face } from './stickers';
-import { color, font } from './theme';
+import { barlow, color, font, space, thai } from './theme';
 import {
   addFix,
   formatKm,
@@ -46,7 +49,7 @@ import { canChime, chime, chimeOnTap, closeVoice } from './voice';
 type Session = Draft & { resumedAt: number | null };
 
 const SIDE = 264; // ช่องข้อความกับปุ่ม ตอนวางจอแนวนอน
-const UNIT = 34; // บรรทัดคำว่ากิโลเมตร
+const UNIT = thai.heading.lineHeight; // บรรทัดคำว่ากิโลเมตร
 const MINUTE = 60_000;
 const WHERE = forDevice(LOCATION_SETTING);
 // Chrome บน Android ไม่ถาม อนุญาตไว้ให้เอง ยกเว้นเคยปิดไว้ในการตั้งค่าเว็บไซต์
@@ -283,12 +286,12 @@ export function RunScreen({
       on
         ? [
             // จอเล็กเห็นแค่บรรทัดแรก จึงต้องสั้นพอดีบรรทัดและมีเรื่องสำคัญสุดครบ
-            IN_TAB ? '🔊 ติ๊งต่องทุกกิโล แต่เพลงอาจหยุด' : `🔊 ${pet.name}จะติ๊งต่องทุกกิโลนะ${sound}`,
+            IN_TAB ? 'ติ๊งต่องทุกกิโล แต่เพลงอาจหยุด' : `${pet.name}จะติ๊งต่องทุกกิโลนะ${sound}`,
             !IN_TAB && 'ตามด้วยเสียงสั้นเท่าจำนวนกิโล', // ในแท็บเรื่องเพลงสำคัญกว่า ครบสี่บรรทัดแล้วเลขระยะหด
             IN_TAB && 'เพิ่มแอปไว้หน้าจอโฮม เปิดจากไอคอน เพลงจะไม่หยุด',
             IOS && 'ถ้าเปิดโหมดเงียบไว้จะไม่ได้ยิน',
           ].filter(Boolean).join('\n')
-        : `🔇 เงียบแล้ว ${pet.name}จะไม่บอกกิโล`,
+        : `เงียบแล้ว ${pet.name}จะไม่บอกกิโล`,
     );
     saveVoice(on).catch(() => {}); // จำไม่ได้ก็แค่ต้องแตะใหม่รอบหน้า
   }
@@ -348,7 +351,7 @@ export function RunScreen({
   const kmText = formatKm(distance);
   const steps = Math.round(session?.steps ?? 0);
   const stepping = running && cadence > 0 && now - session.track.seenAt < 3000;
-  const labels = ['เวลา', ...(indoor ? ['ก้าว', 'ก้าว\nต่อนาที'] : ['ตอนนี้\nนาที/กม.', 'เฉลี่ย\nนาที/กม.'])];
+  const labels = ['เวลา', ...(indoor ? ['ก้าว', 'ก้าว/นาที'] : ['เพซตอนนี้', 'เพซเฉลี่ย'])];
   const values = [
     formatTime(activeMs),
     ...(indoor
@@ -362,17 +365,18 @@ export function RunScreen({
   const heroSize = Math.min(heroMax, heroRoom);
   // เผื่อจังหวะก้าวไว้สามหลักเสมอ ตอนยังเป็น -- ตัวเลขข้าง ๆ จะได้ไม่ล้นช่องและไม่เปลี่ยนขนาด
   const letters = indoor ? values[0].length + values[1].length + 3 : values.join('').length;
-  const statSize = Math.min(44, (room - 48) / (0.46 * letters));
+  const statSize = Math.min(barlow.medium.fontSize, (room - space.edge * 2 - space.inside * 2) / (0.46 * letters));
 
   const paused = session !== null && !running;
   // หายไปหลายชั่วโมงแล้วกลับมา มักจะมาวิ่งรอบใหม่ แต่ปุ่มใหญ่จะนับต่อเข้ารอบเก่า
   const stale = paused && now - session.track.seenAt > 180 * MINUTE;
   // เว็บไม่บอกว่าปิดตำแหน่งแบบแม่นยำไว้ แต่ค่าที่ได้จะคลาดเป็นกิโล
   const coarse = outdoor && (permission?.ios?.accuracy === 'reduced' || (gps?.accuracy ?? 0) > 1000);
-  let status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose}`;
-  if (notice === 'done') status = `ถึงแล้ว เก่งมาก${sound} ${mood.hi}`;
+  // อีโมจิสีหน้าในข้อความเลือกหน้าน้องให้ ไม่ขึ้นจอ (withoutFace)
+  let status = `${pet.name}กำลังดมหาสัญญาณ GPS`;
+  if (notice === 'done') status = `ถึงแล้ว เก่งมาก${sound} 🎉`;
   else if (indoor === undefined || notice === 'discard') status = '';
-  else if (staying) status = running ? `${mood.hi} ยังวิ่งกันอยู่เลย จะจบรอบ แตะ "พัก" แล้วแตะ "จบการวิ่ง" นะ${sound}` : `${mood.hi} รอบนี้ยังไม่จบ แตะ "จบการวิ่ง" เก็บไว้ หรือ "ทิ้งรอบนี้" ก่อนออกนะ${sound}`;
+  else if (staying) status = running ? `ยังวิ่งกันอยู่เลย จะจบรอบ แตะ "พัก" แล้วแตะ "จบการวิ่ง" นะ${sound}` : `รอบนี้ยังไม่จบ แตะ "จบการวิ่ง" เก็บไว้ หรือ "ทิ้งรอบนี้" ก่อนออกนะ${sound}`;
   else if (denied && Platform.OS === 'web') status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เปิดที่ ${WHERE} แล้วกดโหลดใหม่`;
   else if (denied) status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ${sound}`;
   else if (notice === 'empty')
@@ -380,7 +384,7 @@ export function RunScreen({
     status =
       activeMs > MINUTE && (lostMs > 0 || !session?.track.points.length)
         ? `${mood.cry} ยังไม่ได้ระยะเลย เพราะ GPS หาตำแหน่งไม่เจอ รอบนี้จึงเก็บไม่ได้ จะวิ่งต่อหรือทิ้งก็ได้`
-        : `ยังไม่ได้ออกก้าวเลย ${mood.laugh} จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้`;
+        : 'ยังไม่ได้ออกก้าวเลย จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้';
   else if (stale) status = `จะวิ่งรอบใหม่ แตะ "จบการวิ่ง" เก็บรอบเก่าก่อนนะ${sound}`;
   else if (coarse && (!running || silent))
     status = `${mood.shock} เห็นแค่ตำแหน่งคร่าว ๆ เลยไม่นับระยะ ${
@@ -390,132 +394,137 @@ export function RunScreen({
     }`;
   else if (paused) status = `พักอยู่ ยังไม่นับ แตะ "วิ่งต่อ" ก่อนออกตัวนะ${sound}`;
   else if (indoor && !running)
-    status = `${chosen ? '' : `ครั้งก่อนวิ่งบนลู่ ถ้าวันนี้วิ่งข้างนอก แตะ "วิ่งข้างนอก" ก่อนนะ${sound}\n`}แตะ "เริ่มวิ่ง" แล้วถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้ ${mood.hi}${device.system === 'android' ? '' : `\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`}`;
+    status = `${chosen ? '' : `ครั้งก่อนวิ่งบนลู่ ถ้าวันนี้วิ่งข้างนอก แตะ "วิ่งข้างนอก" ก่อนนะ${sound}\n`}แตะ "เริ่มวิ่ง" แล้วถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้${device.system === 'android' ? '' : `\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`}`;
   else if (indoor && sensor.state === 'blocked')
     status = `${mood.shock} ยังไม่ได้อนุญาต เลยนับก้าวไม่ได้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ\nอยากให้นับก้าว ${SENSOR_HELP}`;
   else if (indoor && sensor.state === 'missing')
     status = `${mood.shock} เครื่องยังไม่ส่งแรงสั่นมาให้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ${sound}`;
   else if (indoor) status = silent ? `${mood.shock} ไม่ได้ยินก้าวเลย วางบนลู่แล้วนับไม่ได้\nถือไว้หรือใส่กระเป๋าติดตัวนะ${sound}` : '';
   else if (running) status = silent ? `${mood.shock} สัญญาณ GPS หาย ตอนนี้ยังไม่นับระยะ` : '';
-  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร แตะ "เริ่มวิ่ง" แล้วออกตัวได้เลย${sound} ${mood.hi}`;
+  else if (gps?.usable) status = `GPS พร้อมแล้ว ±${Math.round(gps.accuracy ?? 0)} เมตร แตะ "เริ่มวิ่ง" แล้วออกตัวได้เลย${sound}`;
   else if (gps?.accuracy && gps.accuracy > 0)
-    status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose} ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
+    status = `${pet.name}กำลังดมหาสัญญาณ GPS ตอนนี้ ±${Math.round(gps.accuracy)} เมตร ออกไปที่โล่งจะเจอไวขึ้น`;
   const face: Face | undefined =
     faceIn(status) ?? (notice === 'done' || (running && now < cheer.until) ? 'happy' : paused ? 'sleepy' : undefined);
   const unfinished =
     draft && session?.track === draft.track
-      ? `😴 รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+      ? `รอบนี้ค้างไว้ตั้งแต่ ${new Date(draft.startedAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
       : '';
   const lost = `${indoor ? 'ไม่ได้ยินก้าว' : 'สัญญาณหายไป'}รวม ${formatTime(lostMs)} ระยะอาจน้อยกว่าจริง`;
 
-  // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว และตอนมีเรื่องเสียง เหลือที่ให้ข้อความสถานะ ตัวเลขจะได้ไม่หด
-  const keepOn = (height >= 620 || (!voiceNote && (running || (!session && !denied)))) && (
-    <Text style={[styles.keepOn, short && styles.statusShort]}>👀 เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}</Text>
-  );
-  const full = unkept && notice !== 'done' && '💾 เก็บลงเครื่องไม่ได้ อย่าเพิ่งปิดแอปนะ';
+  const full = unkept && notice !== 'done' && 'เก็บลงเครื่องไม่ได้ อย่าเพิ่งปิดแอปนะ';
   // เรื่องเสียงแทนได้แค่วิธีเริ่มบนลู่ ซึ่งยาวและยังไม่ได้วิ่ง ข้อความอื่นต้องเห็นเสมอ
-  const told = [unfinished, !(voiceNote && indoor && !session) && status, full, lostMs > 0 && (outdoor ? distance > 0 && !coarse : steps > 0 && !silent) && lost].filter(Boolean);
+  const told = [!short && unfinished, !(voiceNote && indoor && !session && !short) && status, full, lostMs > 0 && (outdoor ? distance > 0 && !coarse && !denied : steps > 0 && !silent) && lost].filter(Boolean);
+  // มือถือแนวนอนช่องข้อความเตี้ย แถวบนข้างลำโพงว่างอยู่แล้ว เรื่องเสียงกับรอบที่ค้างจึงไปอยู่ตรงนั้น
+  const aside = short && notice !== 'done' ? voiceNote.replaceAll('\n', ' ') || unfinished : '';
+  // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว และตอนมีเรื่องอื่นต้องอ่าน เหลือที่ให้ข้อความสถานะ ตัวเลขจะได้ไม่หด
+  const counting = running ? sensor.state !== 'blocked' && sensor.state !== 'missing' : !session && !denied && !(short && indoor);
+  const busy = short ? running && told.length > 0 : voiceNote !== '';
+  const keepOn = (height >= 620 || (counting && !busy)) && (
+    <Text style={[styles.keepOn, short ? styles.statusShort : styles.column]}>เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}</Text>
+  );
   // จอเล็กที่มีเรื่องอื่นอยู่เหลือที่ให้เรื่องเสียงแค่บรรทัดแรก ไม่งั้นต้องเลื่อนถึงเห็นครบ
   const heard = told.length && height < 620 ? voiceNote.split('\n')[0] : voiceNote;
-  const notes = [...told, notice !== 'done' && heard].filter(Boolean).join('\n');
+  const notes = [...told, !short && notice !== 'done' && heard].filter(Boolean).join('\n');
   // เบราว์เซอร์ไม่รู้ว่าชื่อปุ่มเป็นคำเดียว ตัดบรรทัดกลางชื่อ จึงกันไว้ทุกชื่อในเครื่องหมายคำพูด
-  const noteText = notes.split('"').map((part, i) => (i % 2 ? <Text key={i} numberOfLines={1}>{`"${part}"`}</Text> : part));
+  const noteText = withoutFace(notes).split('"').map((part, i) => (i % 2 ? <Text key={i} numberOfLines={1}>{`"${part}"`}</Text> : part));
 
   if (notice === 'distance') return <DistanceQuestion meters={distance} steps={steps} onSave={finishIndoor} onBack={() => setNotice(null)} />;
+
+  const corner = (
+    <>
+      {aside !== '' && <Text style={[thai.fine, styles.fill]}>{aside}</Text>}
+      {canChime && notice !== 'done' && <SoundButton on={voice === true} onPress={switchVoice} />}
+    </>
+  );
 
   return (
     <View
       style={[
         styles.page,
-        short && styles.row,
-        { paddingTop: insets.top + 8, paddingBottom: insets.bottom + (short ? 12 : 16), paddingLeft: insets.left, paddingRight: insets.right },
+        { paddingTop: insets.top + 4, paddingBottom: insets.bottom + (short ? 12 : 16), paddingLeft: insets.left, paddingRight: insets.right },
       ]}
     >
-      <ScrollView contentContainerStyle={[styles.numbers, short && styles.middle]} alwaysBounceVertical={false}>
-        {!short && keepOn}
-        {!short && <Smudges km={km} band={0} />}
-        <View
-          accessible
-          style={[styles.distance, { maxHeight: heroMax + UNIT }]}
-          onLayout={(e) => setHeroRoom(e.nativeEvent.layout.height - UNIT)}
-        >
-          <Text
-            allowFontScaling={false}
-            numberOfLines={1}
-            style={[styles.hero, { fontSize: heroSize, lineHeight: heroSize }]}
+      {/* ระหว่างรอบไม่มีปุ่มกลับ ต้องพักแล้วจบหรือทิ้งก่อน */}
+      <View style={[styles.top, !short && styles.column]}>{session ? <View style={styles.corner}>{corner}</View> : <Header onBack={onExit}>{corner}</Header>}</View>
+      <View style={[styles.fill, short && styles.row]}>
+        <ScrollView contentContainerStyle={[styles.numbers, short && styles.middle]} alwaysBounceVertical={false}>
+          {!short && keepOn}
+          {!short && <Smudges km={km} band={0} />}
+          <View
+            accessible
+            style={[styles.distance, { maxHeight: heroMax + UNIT }]}
+            onLayout={(e) => setHeroRoom(e.nativeEvent.layout.height - UNIT)}
           >
-            {kmText}
-          </Text>
-          <Text allowFontScaling={false} style={styles.heroUnit}>
-            กิโลเมตร{indoor && 'โดยประมาณ'}
-          </Text>
-        </View>
-        <View style={styles.stats}>
-          {labels.map((label, i) => (
-            <Stat key={label} value={values[i]} size={statSize} label={label} />
-          ))}
-        </View>
-        {!short && <Smudges km={km} band={1} face={face} />}
-      </ScrollView>
+            <Text
+              allowFontScaling={false}
+              numberOfLines={1}
+              style={[styles.hero, { fontSize: heroSize, lineHeight: heroSize }]}
+            >
+              {kmText}
+            </Text>
+            <Text allowFontScaling={false} style={styles.heroUnit}>
+              กิโลเมตร{indoor && 'โดยประมาณ'}
+            </Text>
+          </View>
+          <View style={styles.stats}>
+            {labels.map((label, i) => (
+              <Stat key={label} value={values[i]} size={statSize} label={label} />
+            ))}
+          </View>
+          {!short && <Smudges km={km} band={1} face={face} />}
+        </ScrollView>
 
-      <View style={short ? styles.beside : styles.controls}>
-        {short ? (
-          <>
-            <Smudges km={km} face={face} />
-            <ScrollView style={styles.notes} alwaysBounceVertical={false}>
-              {notes !== '' && <Text style={[styles.status, styles.statusShort]}>{noteText}</Text>}
-              {keepOn}
-            </ScrollView>
-          </>
-        ) : (
-          <Text style={styles.status}>{noteText}</Text>
-        )}
-        {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
-        <View style={[styles.side, short && styles.wrap]}>
-          {!session && (
+        <View style={short ? styles.beside : styles.column}>
+          {short ? (
             <>
-              <Button label="กลับหน้าแรก" emoji="🏠" kind="soft" icon onPress={onExit} />
-              {indoor !== undefined && (
-                <View role="group" aria-label="วิ่งที่ไหน" style={styles.places}>
-                  <Place label="วิ่งข้างนอก" emoji="🌳" selected={!indoor} onPress={() => choose(false)} />
-                  <Place label="ลู่วิ่ง" emoji="🏃" selected={indoor} onPress={() => choose(true)} />
-                </View>
-              )}
+              <Smudges km={km} face={face} />
+              <ScrollView style={styles.notes} alwaysBounceVertical={false}>
+                {notes !== '' && <Text style={[styles.status, styles.statusShort]}>{noteText}</Text>}
+                {keepOn}
+              </ScrollView>
             </>
-          )}
-          {session && !running && notice !== 'discard' && notice !== 'done' && (
-            <>
-              <Button
-                label="ทิ้งรอบนี้"
-                emoji="🗑️"
-                kind="soft"
-                onPress={() => (distance > 0 || indoor || activeMs > MINUTE ? setNotice('discard') : discard())}
-              />
-              <Button label="จบการวิ่ง" emoji="🏁" kind="dark" onPress={finish} />
-            </>
-          )}
-          {notice === 'discard' && (
-            <>
-              <Text style={[styles.question, short && styles.questionShort]}>
-                {mood.shock} ทิ้ง{indoor || distance === 0 ? `รอบ ${formatTime(activeMs)} ` : ` ${formatKm(distance)} กม. `}เลยไหม{'\n'}เอากลับไม่ได้นะ{sound}
-              </Text>
-              <Button label="ทิ้งเลย" emoji="🗑️" kind="dark" onPress={discard} />
-            </>
-          )}
-        </View>
-        <View style={[styles.bottom, short && styles.bottomShort]}>
-          {notice === 'done' ? null : running ? (
-            <Button label="พัก" emoji={mood.rest} onPress={pause} />
-          ) : notice === 'discard' ? (
-            <Button label="เก็บไว้" emoji={mood.love} onPress={() => setNotice(null)} />
-          ) : denied && Platform.OS === 'web' ? (
-            <Button label="โหลดใหม่" emoji="🔄" onPress={() => window.location.reload()} />
-          ) : denied ? (
-            <Button label="เปิดการตั้งค่า" emoji="⚙️" onPress={() => Linking.openSettings()} />
           ) : (
-            <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!indoor && !granted} />
+            <Text style={styles.status}>{noteText}</Text>
           )}
-          {canChime && notice !== 'done' && <SoundButton on={voice === true} onPress={switchVoice} />}
+          {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
+          <View style={[styles.side, short && styles.sideShort, notice === 'discard' && styles.asking]}>
+            {!session && indoor !== undefined && (
+              <View role="group" aria-label="วิ่งที่ไหน" style={styles.places}>
+                <Chip label="วิ่งข้างนอก" selected={!indoor} onPress={() => choose(false)} />
+                <Chip label="ลู่วิ่ง" selected={indoor} onPress={() => choose(true)} />
+              </View>
+            )}
+            {paused && notice !== 'discard' && notice !== 'done' && (
+              <>
+                <Button rank="secondary" label="จบการวิ่ง" style={short && styles.fill} onPress={finish} />
+                <Button rank="link" label="ทิ้งรอบนี้" onPress={() => (distance > 0 || indoor || activeMs > MINUTE ? setNotice('discard') : discard())} />
+              </>
+            )}
+            {notice === 'discard' && (
+              <>
+                <View style={styles.question}>
+                  <Text style={thai.label}>
+                    ทิ้ง{indoor || distance === 0 ? `รอบ ${formatTime(activeMs)} ` : ` ${formatKm(distance)} กม. `}เลยไหม เอากลับไม่ได้นะ{sound}
+                  </Text>
+                </View>
+                <Button rank="secondary" label="ทิ้งเลย" onPress={discard} />
+              </>
+            )}
+          </View>
+          <View style={[styles.bottom, short && styles.bottomShort]}>
+            {notice === 'done' ? null : running ? (
+              <Button label="พัก" emoji={mood.rest} onPress={pause} />
+            ) : notice === 'discard' ? (
+              <Button label="เก็บไว้" emoji={mood.love} onPress={() => setNotice(null)} />
+            ) : denied && Platform.OS === 'web' ? (
+              <Button label="โหลดใหม่" onPress={() => window.location.reload()} />
+            ) : denied ? (
+              <Button label="เปิดการตั้งค่า" onPress={() => Linking.openSettings()} />
+            ) : (
+              <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!indoor && !granted} />
+            )}
+          </View>
         </View>
       </View>
     </View>
@@ -528,38 +537,21 @@ function Stat({ value, size, label }: { value: string; size: number; label: stri
       <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={[styles.statValue, { fontSize: size }]}>
         {value}
       </Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={thai.fine}>{label}</Text>
     </View>
   );
 }
 
-function Place({ label, emoji, selected, onPress }: { label: string; emoji: string; selected: boolean; onPress(): void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      aria-pressed={selected}
-      style={[styles.place, selected && { backgroundColor: color.soot }]}
-    >
-      <Text style={styles.placeEmoji}>{emoji}</Text>
-      <Text style={[styles.placeText, selected && { color: color.fur }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-/** อยู่ข้างปุ่มใหญ่ทุกจังหวะ คำใต้ลำโพงคือตอนนี้เป็นอย่างไร ชื่อปุ่มคือแตะแล้วเกิดอะไร */
+/** ชื่อปุ่มคือแตะแล้วเกิดอะไร รูปคือตอนนี้เป็นอย่างไร */
 function SoundButton({ on, onPress }: { on: boolean; onPress(): void }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={on ? 'ปิดเสียงบอกกิโล' : 'เปิดเสียงบอกกิโล'}
-      style={({ pressed }) => [styles.sound, !on && { backgroundColor: color.soot }, pressed && { opacity: 0.5 }]}
+      style={({ pressed }) => [styles.sound, pressed && { opacity: 0.5 }]}
     >
-      <Text style={styles.soundEmoji}>{on ? '🔊' : '🔇'}</Text>
-      <Text style={[styles.placeText, !on && { color: color.fur }]}>{on ? 'มีเสียง' : 'เงียบอยู่'}</Text>
+      <Icon name={on ? 'soundOn' : 'soundOff'} size={26} />
     </Pressable>
   );
 }
@@ -598,20 +590,17 @@ const Smudges = memo(function Smudges({ km, band, face }: { km: number; band?: 0
 const styles = StyleSheet.create({
   // รอยเปรอะยื่นพ้นขอบจอ ถ้าไม่ตัดทิ้ง เบราว์เซอร์มือถือจะย่อทั้งหน้า
   page: { flex: 1, backgroundColor: color.fur, overflow: 'hidden' },
+  top: { minHeight: 44, paddingHorizontal: space.edge },
+  corner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
+  sound: { width: 44, height: 44, marginRight: -9, alignItems: 'center', justifyContent: 'center' }, // ขอบรูปจะได้ตรงกับขอบปุ่มข้างล่าง
+  fill: { flex: 1 },
   row: { flexDirection: 'row' },
   numbers: { flexGrow: 1 },
   middle: { justifyContent: 'center' },
-  controls: { width: '100%', maxWidth: COLUMN, alignSelf: 'center' },
+  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center' },
   beside: { width: SIDE },
   notes: { flexGrow: 0 },
-  keepOn: {
-    fontFamily: font.textMed,
-    fontSize: 16,
-    lineHeight: 26,
-    color: color.soot,
-    textAlign: 'center',
-    paddingHorizontal: 20,
-  },
+  keepOn: { ...thai.fine, paddingHorizontal: space.edge },
   band: { flex: 1, minHeight: 8 },
   smudge: { position: 'absolute' },
   // โตก่อนแถบรอยเปรอะจนถึง maxHeight แล้วที่เหลือค่อยแบ่งให้แถบ
@@ -622,56 +611,19 @@ const styles = StyleSheet.create({
     color: color.soot,
     textAlign: 'center',
   },
-  heroUnit: {
-    fontFamily: font.textBold,
-    fontSize: 22,
-    lineHeight: UNIT,
-    color: color.soot,
-    textAlign: 'center',
-  },
-  stats: { flexDirection: 'row', width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 16, marginTop: 16, gap: 8 },
+  heroUnit: { ...thai.heading, textAlign: 'center' },
+  stats: { flexDirection: 'row', width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: space.edge, marginTop: space.control, gap: space.inside },
   stat: { flexGrow: 1, flexShrink: 1, alignItems: 'center' },
-  statValue: {
-    fontFamily: font.num,
-    fontVariant: ['tabular-nums'],
-    lineHeight: 50,
-    color: color.soot,
-  },
-  statLabel: {
-    fontFamily: font.textMed,
-    fontSize: 15,
-    lineHeight: 23,
-    color: color.soot,
-    textAlign: 'center',
-  },
-  status: {
-    flexShrink: 0,
-    minHeight: 52,
-    fontFamily: font.textMed,
-    fontSize: 16,
-    lineHeight: 26,
-    color: color.soot,
-    textAlign: 'center',
-    paddingHorizontal: 20,
-  },
-  statusShort: { minHeight: 0, fontSize: 15, lineHeight: 22 },
-  side: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 56,
-    marginTop: 8,
-    paddingHorizontal: 20,
-  },
-  question: { flex: 1, fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
-  wrap: { flexWrap: 'wrap', paddingHorizontal: 12 },
-  questionShort: { flexBasis: '100%', textAlign: 'center' },
-  bottom: { flexDirection: 'row', gap: 12, height: 76, marginTop: 12, paddingHorizontal: 20 },
-  bottomShort: { gap: 8, height: 64, marginTop: 8, paddingHorizontal: 12 },
-  places: { flex: 1, flexDirection: 'row', borderRadius: 20, backgroundColor: color.padSoft },
-  place: { flex: 1, minHeight: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  placeEmoji: { fontSize: 15, lineHeight: 20 },
-  sound: { width: 60, borderRadius: 20, backgroundColor: color.padSoft, alignItems: 'center', justifyContent: 'center' },
-  soundEmoji: { fontSize: 24, lineHeight: 28 },
-  placeText: { fontFamily: font.textBold, fontSize: 15, lineHeight: 24, color: color.soot },
+  statValue: { ...barlow.medium, fontFamily: font.num, fontVariant: ['tabular-nums'] },
+  status: { ...thai.label, flexShrink: 0, minHeight: 52, paddingHorizontal: space.edge },
+  statusShort: { minHeight: 0, paddingHorizontal: 12 },
+  side: { gap: space.inside, minHeight: 44, marginTop: space.inside, paddingHorizontal: space.edge },
+  // มือถือแนวนอนไม่มีที่ให้ซ้อนกันสองชั้น และไม่มีที่ให้กันไว้ตอนที่ยังว่าง
+  sideShort: { flexDirection: 'row', alignItems: 'center', gap: space.control, minHeight: 0, paddingHorizontal: 12 },
+  // คำถามขึ้นตรงที่ลิงก์ "ทิ้งรอบนี้" เคยอยู่ แตะเบิ้ลที่ลิงก์จึงไม่โดน "ทิ้งเลย"
+  asking: { flexDirection: 'column-reverse', alignItems: 'stretch', gap: space.inside },
+  question: { minHeight: 44, justifyContent: 'center' },
+  places: { flexDirection: 'row', gap: space.inside },
+  bottom: { minHeight: 56, marginTop: space.inside, paddingHorizontal: space.edge },
+  bottomShort: { paddingHorizontal: 12 },
 });

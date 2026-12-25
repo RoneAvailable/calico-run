@@ -16,9 +16,24 @@ export const isTrip = (v: any): v is Trip => {
 /** เลือกเส้นตอนนาฬิกาเครื่องเดินเร็ว since จะอยู่ในอนาคตและไม่มีรอบไหนถูกนับ จึงดึงกลับมาเป็นตอนนี้ */
 export const notAhead = (trip: Trip, now: number): Trip => (trip.since > now ? { ...trip, since: now } : trip);
 
-/** เส้นแรกนับทุกรอบ ระยะบนเส้นจึงเท่าระยะรวมที่ใช้ปลดล็อกแบบการ์ด เส้นอื่นไม่เท่า */
+/** ทริปแรกแบบสั้น อยู่บนทางไปเชียงใหม่อยู่แล้ว ถึงแล้วจึงไปต่อได้โดยไม่ต้องเริ่มนับใหม่ */
+export const SHORT_TRIP: Trip = { ...FIRST_TRIP, to: 'อยุธยา' };
+
+/** ทริปแรกนับทุกรอบ ระยะบนทางจึงเท่าระยะรวมที่ใช้ปลดล็อกแบบการ์ด ทริปอื่นไม่เท่า */
 export const isFirstTrip = ({ from, to, since }: Trip) =>
-  from === FIRST_TRIP.from && to === FIRST_TRIP.to && since === FIRST_TRIP.since;
+  from === FIRST_TRIP.from && (to === FIRST_TRIP.to || to === SHORT_TRIP.to) && since === FIRST_TRIP.since;
+
+/** ยังไม่เคยเลือกทริปเอง ของจากไฟล์สำรองมาแทนได้ */
+export const isUnchosen = (trip: Trip) => isFirstTrip(trip) && trip.to === FIRST_TRIP.to;
+
+/** ทริปที่จะได้เมื่อกดออกเดินทาง meters คือที่วิ่งมาแล้วบนทริปเดิม ทริปแรกสลับสั้นกับยาวได้ถ้ายังไปไม่ถึง */
+export function nextTrip(old: Trip, meters: number, from: string, to: string, now: number): Trip {
+  const onward = { from, to, since: old.since };
+  return isFirstTrip(old) && isFirstTrip(onward) && meters < route(from, to).at(-1)!.km * 1000 ? onward : { from, to, since: now };
+}
+
+/** ระยะทั้งทริปบนจอ ทริปสั้นปัดเป็นเลขเต็มแล้วขัดกับระยะที่วิ่งได้ ถึงแล้วแต่ขึ้นว่า 6.60 / 7 กม. */
+export const tripKm = (km: number) => (km < 100 ? km : Math.round(km));
 
 export const totalOf = (runs: { distance: number }[]) => runs.reduce((sum, run) => sum + run.distance, 0);
 
@@ -46,8 +61,23 @@ export function progress(totalMeters: number, stations = STATIONS) {
 export const reached = (beforeMeters: number, afterMeters: number, stations = STATIONS) =>
   stations.filter((s) => s.km * 1000 > beforeMeters && s.km * 1000 <= afterMeters);
 
-/** สถานีไกลสุดที่รอบนี้พาขบวนไปถึง รอบที่วิ่งก่อนเลือกเส้นทางนี้ไม่พาไปไหน */
-export function arrivedBy(run: Run, runs: Run[], trip: Trip) {
+/** รอบนี้พาขบวนไปกี่เมตรและผ่านสถานีไหน วิ่งก่อนเลือกทริปนี้หรือขบวนจอดปลายทางแล้วไม่ขยับ */
+function moveOf(run: Run, runs: Run[], trip: Trip) {
+  const stops = route(trip.from, trip.to);
+  const end = stops[stops.length - 1].km * 1000;
   const before = tripMeters(runs.filter((r) => r.startedAt < run.startedAt), trip);
-  return reached(before, before + tripMeters([run], trip), route(trip.from, trip.to)).at(-1);
+  const after = before + tripMeters([run], trip);
+  return { meters: Math.min(after, end) - Math.min(before, end), passed: reached(before, after, stops) };
 }
+
+/** สถานีไกลสุดที่รอบนี้พาขบวนไปถึง */
+export const arrivedBy = (run: Run, runs: Run[], trip: Trip) => moveOf(run, runs, trip).passed.at(-1);
+
+/** ประโยคหลังวิ่งจบ รอบที่ไม่พาขบวนไปไหนได้ '' */
+export function movedText(run: Run, runs: Run[], trip: Trip) {
+  const { meters, passed } = moveOf(run, runs, trip);
+  return meters > 0 ? `รอบนี้ขบวนขยับ ${(Math.max(100, meters) / 1000).toFixed(1)} กม.${passed.length ? ` ผ่าน ${passed.length} สถานี` : ''}` : '';
+}
+
+/** best คือเมตรที่เคยวิ่งมาทั้งหมด */
+export const lockText = ({ km, name }: { km: number; name: string }, best: number) => `วิ่งสะสมอีก ${kmLeft(km * 1000 - best)} กม. ได้แบบ${name}`;

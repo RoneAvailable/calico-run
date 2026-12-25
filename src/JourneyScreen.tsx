@@ -1,49 +1,66 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
-import { isFirstTrip, kmLeft, progress, tripMeters, type Trip } from './journey';
+import { Button } from './Button';
+import { Icon } from './Icon';
+import { FIRST_TRIP, isFirstTrip, isUnchosen, kmLeft, lockText, progress, SHORT_TRIP, tripKm, tripMeters, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { MoodFace } from './MoodFace';
 import { Patch } from './Patches';
-import { mood, pet, sound } from './pets';
-import { placeName, route } from './railway';
-import { color, font } from './theme';
+import { pet, sound } from './pets';
+import { linesOf, placeName, route, stationName, tripName } from './railway';
+import { barlow, color, radius, space, thai } from './theme';
 import { formatKm, type Run } from './track';
 import { TripScreen } from './TripScreen';
 
-// ระยะจริงระหว่างสถานีต่างกันมาก จึงวางห่างเท่ากันแล้วเลื่อนรถไฟตามสัดส่วนในช่วงนั้น
-const GAP = 112; // หาร 16 ลงตัว ทุกสถานีจึงตรงกับไม้หมอนพอดี
-const TOP = 62; // จากขอบบนถึงสถานีแรก
-const RAIL = 64; // กลางราง
-const MARK = 132; // กลางจุดสถานี
+const TOP = 56; // จากขอบบนถึงสถานีแรกที่เห็น
+const TAIL = 88; // ใต้สถานีสุดท้าย พอให้ชื่อสองบรรทัดกับระยะที่เหลือ
 const TRAIN = 94;
+const RAIL = space.edge + TRAIN / 2; // กลางราง ขอบรถไฟจะได้ตรงกับข้อความข้างบน
+const POST = 128; // กลางหลักกิโล
+const FEW = 3; // สถานีที่เห็นก่อนกดดูทั้งสาย
+const SHORT_KM = tripKm(route(SHORT_TRIP.from, SHORT_TRIP.to).at(-1)!.km);
+const LINE_SHARE = 0.56; // จอนอน ฝั่งสถานีต้องกว้างกว่าฝั่งตัวเลข
 
-type Props = { runs: Run[]; best: number; trip: Trip; onTrip(trip: Trip): void; unlocks: { km: number; name: string }[] };
+type Props = { runs: Run[]; best: number; trip: Trip; onTrip(trip: Trip): void; unlocks: { km: number; name: string }[]; taps: number };
 
-export function JourneyScreen({ runs, best, trip, onTrip, unlocks }: Props) {
+export function JourneyScreen({ runs, best, trip, onTrip, unlocks, taps }: Props) {
   const insets = useSafeAreaInsets();
   const { width, height, short } = useLayout();
   const scroll = useRef<ScrollViewInstance>(null);
+  const track = useRef<ViewInstance>(null);
   const [choosing, setChoosing] = useState(false);
+  useEffect(() => setChoosing(false), [taps]);
+  const [all, setAll] = useState(false);
+  // ระยะจริงระหว่างสถานีต่างกันมาก จึงวางห่างเท่ากันแล้วเลื่อนรถไฟตามสัดส่วนในช่วงนั้น
+  // หาร 16 ลงตัว ทุกสถานีจึงตรงกับไม้หมอนพอดี จอแคบชื่อสถานีตกบรรทัดจึงห่างกว่า
+  const gap = (short ? width * LINE_SHARE : width) < 360 ? 144 : 128;
   const stations = route(trip.from, trip.to);
-  const end = TOP + (stations.length - 1) * GAP;
   const total = tripMeters(runs, trip);
   const { at, next, toNext, ratio } = progress(total, stations);
   const last = stations.indexOf(at);
-  const train = Math.min(TOP + (last + ratio) * GAP, end);
+  const end = stations[stations.length - 1];
+  const goal = tripKm(end.km);
 
-  // แบบการ์ดปลดล็อกด้วยระยะวิ่งรวม มีแต่เส้นแรกที่ระยะนั้นตรงกับสถานี
+  // ถึงปลายทางแล้วรถไฟอยู่ล่างสุด เหลือสถานีน้อยลงน้องที่กำลังดีใจจะได้อยู่ในจอ
+  const few = next ? FEW : height < 620 ? 1 : 2;
+  const skipped = all ? 0 : Math.max(0, Math.min(last, stations.length - few));
+  const seen = all ? stations : stations.slice(skipped, skipped + few);
+  const floor = TOP + (seen.length - 1) * gap;
+  const train = Math.min(TOP + (last - skipped + ratio) * gap, floor);
+  const railFrom = skipped > 0 ? TOP - 51 : TOP - 3; // มีสถานีก่อนหน้า รางจึงโผล่มาจากข้างบน
+  const railTo = skipped + seen.length < stations.length ? floor + TAIL : floor;
+
+  // แบบการ์ดปลดล็อกด้วยระยะวิ่งรวม มีแต่ทริปแรกที่ระยะนั้นตรงกับสถานี
   const first = isFirstTrip(trip);
-  const gift = first ? undefined : unlocks.filter(({ km }) => km * 1000 > best).sort((a, b) => a.km - b.km)[0];
+  const gift = unlocks.filter(({ km }) => km * 1000 > best).sort((a, b) => a.km - b.km)[0];
+  const giftAt = first && gift ? stations.find(({ km }) => km >= gift.km) : undefined;
 
-  // จอแคบกว่า iPhone ปกติ ขยับรอยเปรอะออกไปทางขอบ ไม่ให้ไปอยู่ใต้ชื่อสถานี
-  const shift = Math.min(0, width - 375);
-
-  // เลื่อนก่อนวาดเฟรมแรก จะได้ไม่เห็นหน้ากระโดด และเลื่อนใหม่เมื่อหมุนจอหรือเปลี่ยนเส้นทาง รถไฟจะได้ไม่หลุดไปนอกจอ
+  // เลื่อนก่อนวาดเฟรมแรก จะได้ไม่เห็นหน้ากระโดด กางทั้งสายแล้วรถไฟต้องยังอยู่ในจอ · ถามตำแหน่งจริงทุกครั้ง หมุนจอแล้วรางย้ายที่
   useLayoutEffect(() => {
-    scroll.current?.scrollTo({ y: train - height * 0.33, animated: false });
-  }, [height, choosing, trip]);
+    scroll.current?.scrollTo({ y: all || short ? (track.current?.offsetTop ?? 0) + train - height * 0.33 : 0, animated: false });
+  }, [height, short, all, choosing, trip]);
 
   if (choosing)
     return (
@@ -51,6 +68,7 @@ export function JourneyScreen({ runs, best, trip, onTrip, unlocks }: Props) {
         trip={trip}
         arrived={!next}
         meters={total}
+        ran={runs.length > 0}
         onBack={() => setChoosing(false)}
         onGo={(picked) => {
           onTrip(picked);
@@ -59,86 +77,113 @@ export function JourneyScreen({ runs, best, trip, onTrip, unlocks }: Props) {
       />
     );
 
+  const shown = formatKm(total);
   const words = (
-    <View style={styles.column}>
-      <Text style={[styles.label, short && styles.labelShort]} accessibilityRole="header">
-        ขบวนรถด่วนวิ่งมาแล้ว 🚂
-      </Text>
-      <Text style={[styles.unit, short && styles.unitShort]}>
-        <Text style={[styles.total, short && styles.totalShort]}>{formatKm(total)}</Text> กม.
-      </Text>
-      <Text style={[styles.next, short && styles.nextShort]}>
+    <>
+      <View style={[styles.column, { paddingTop: insets.top + 12 }]}>
+        <Text style={thai.title} accessibilityRole="header">
+          วิ่งสะสมไป{placeName(trip.to)}
+        </Text>
+        {next ? (
+          <Text style={thai.fine}>
+            วิ่งที่ไหนก็ได้ ทุกกิโลพาขบวนรถด่วนขยับไปตาม
+            {/* เบราว์เซอร์ตัดบรรทัดกลางชื่อสาย */}
+            <Text numberOfLines={1}>ทางรถไฟ{linesOf(stations)}</Text>
+          </Text>
+        ) : (
+          <Text style={thai.heading}>
+            ถึง{at.name}แล้ว{sound} 🎉
+          </Text>
+        )}
+      </View>
+      <View>
+        {/* เลขยาวกินที่ถึงตรงนี้ */}
+        {!short && shown.length + String(goal).length < 9 && (
+          <View style={[styles.patch, { right: Math.min(0, width - 375) - 56 }]}>
+            <Patch index={0} size={116} />
+          </View>
+        )}
+        <Text style={[styles.column, styles.number]}>
+          <Text style={barlow.large}>{shown}</Text>{' '}
+          <Text style={barlow.small}>/{'\u00A0'}{goal}</Text>
+          {'\u00A0'}กม.
+        </Text>
+      </View>
+      <View style={styles.column}>
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={`ขบวนไปแล้ว ${shown} จาก ${goal} กม.`}
+          accessibilityValue={{ min: 0, max: goal, now: Math.min(Number(shown), goal) }}
+          style={styles.bar}
+        >
+          <View style={[styles.done, { width: `${Math.min(100, total / end.km / 10)}%` }]} />
+        </View>
+        {!first && next && gift && <Text style={[thai.fine, styles.gift]}>{lockText(gift, best)}</Text>}
         {next ? (
           <>
-            อีก <Text style={styles.toNext}>{kmLeft(toNext)}</Text> กม. ถึง{next.name} 🐾
+            <Pressable
+              onPress={() => setChoosing(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`เปลี่ยนทริป ${tripName(trip)}`}
+              style={({ pressed }) => [styles.touch, pressed && styles.pressed]}
+            >
+              <View style={styles.chip}>
+                <Text style={[thai.label, styles.shrink]}>{tripName(trip)}</Text>
+                <Icon name="next" size={16} />
+              </View>
+            </Pressable>
+            {isUnchosen(trip) && last === 0 && <Button rank="link" label={`ไปอยุธยาก่อน ${SHORT_KM} กม.`} style={styles.left} onPress={() => onTrip(SHORT_TRIP)} />}
+          </>
+        ) : first && !isUnchosen(trip) ? (
+          <>
+            <Button label="ไปต่อถึงเชียงใหม่" emoji="🐾" style={styles.go} onPress={() => onTrip(FIRST_TRIP)} />
+            <Button rank="link" label="เลือกทริปอื่น" style={styles.left} onPress={() => setChoosing(true)} />
           </>
         ) : (
-          `ถึง${at.name}แล้ว${sound} 🎉`
+          <Button label="ไปไหนต่อดี" emoji="🐾" style={styles.go} onPress={() => setChoosing(true)} />
         )}
-      </Text>
-      {gift && (
-        <Text style={styles.gift}>
-          🎁 วิ่งรวมอีก {kmLeft(gift.km * 1000 - best)} กม. ได้แบบ{gift.name}
-        </Text>
-      )}
-      <Pressable
-        onPress={() => setChoosing(true)}
-        accessibilityRole="button"
-        accessibilityLabel={next ? `เปลี่ยนเส้นทางรถไฟ ตอนนี้ ${placeName(trip.from)} ถึง ${placeName(trip.to)}` : 'เลือกเส้นทางต่อไป'}
-        style={({ pressed }) => [styles.trip, !next && styles.tripDone, pressed && { opacity: 0.7 }]}
-      >
-        <Text style={styles.tripText}>
-          {next ? `🎫 ${placeName(trip.from)} → ${placeName(trip.to)}` : 'สุดทางแล้ว ไปไหนต่อดี 🎫'}
-        </Text>
-        {next && <Text style={styles.change}>เปลี่ยน</Text>}
-      </Pressable>
-    </View>
+      </View>
+    </>
   );
 
-  return (
-    <View style={[styles.page, short && styles.row, { paddingLeft: insets.left, paddingRight: insets.right }]}>
-      <View style={[styles.header, short && styles.headerLeft, { paddingTop: insets.top + 12 }]}>
-        <View style={[{ position: 'absolute' }, short ? { bottom: Math.min(-30, height - 400), right: -30 } : { top: insets.top + 20, right: shift - 44 }]}>
-          <Patch index={0} size={132} />
-        </View>
-        <View style={[{ position: 'absolute' }, short ? { bottom: 8, right: 108 } : { top: insets.top + 24, right: shift + 92 }]}>
-          <Patch index={1} size={28} />
-        </View>
-        {short ? <ScrollView>{words}</ScrollView> : words}
-      </View>
-      <ScrollView ref={scroll} contentContainerStyle={styles.stations}>
-        <Svg width={MARK + 14} height={end + 20} style={{ position: 'absolute' }}>
-          {stations.map((station, i) => {
-            const y = TOP + i * GAP;
-            const here = i <= last;
+  const line = (
+    <View ref={track} style={styles.line}>
+      <View style={{ minHeight: floor + TAIL, paddingTop: TOP - barlow.medium.lineHeight / 2 }}>
+        <Svg width={POST + 16} height={floor + TAIL} style={StyleSheet.absoluteFill}>
+          {seen.map(({ name }, i) => {
+            const y = TOP + i * gap;
+            const here = skipped + i <= last;
             return (
-              <G key={station.name}>
-                <Line x1={RAIL} x2={MARK} y1={y} y2={y} stroke={here ? color.soot : color.line} strokeWidth={6} />
-                <Circle cx={MARK} cy={y} r={9} fill={here ? color.ginger : color.fur} stroke={here ? color.soot : color.ash} strokeWidth={3} />
+              <G key={name} stroke={here ? color.soot : color.ash} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round">
+                <Path d={`M${POST - 9} ${y + 20}V${y - 12}a9 9 0 0 1 18 0v32z`} fill={color.fur} />
+                {here && <Path d={`M${POST - 9} ${y - 4}V${y - 12}a9 9 0 0 1 18 0v8z`} fill={color.ginger} />}
+                <Line x1={POST - 14} x2={POST + 14} y1={y + 20} y2={y + 20} />
               </G>
             );
           })}
-          <Track from={TOP - 3} to={end} rail={color.pad} sleeper={color.line} />
-          <Track from={TOP - 3} to={train} rail={color.ginger} sleeper={color.soot} />
+          <Track from={railFrom} to={railTo} rail={color.pad} sleeper={color.line} />
+          <Track from={railFrom} to={train} rail={color.ginger} sleeper={color.soot} />
         </Svg>
-        {stations.map((station, i) => (
-          <View key={station.name} style={[styles.station, shift < 0 && styles.stationNarrow]}>
-            <View style={styles.sign}>
-              <Text style={[styles.name, i <= last && styles.nameReached]}>{station.name}</Text>
-              <Text style={styles.small}>
-                <Text style={styles.km}>{station.km}</Text> กม.
+        {seen.map((station, i) => {
+          const here = station.km <= at.km;
+          const got = first ? unlocks.find(({ km }) => km === station.km && km * 1000 <= best) : undefined;
+          return (
+            <View key={station.name} accessible style={[styles.stop, i < seen.length - 1 && { height: gap }]}>
+              <Text style={[thai.label, styles.km, !here && styles.ahead]}>
+                กม. <Text style={[barlow.medium, !here && styles.ahead]}>{station.km}</Text>
               </Text>
+              <Text style={[thai.body, !here && styles.ahead]}>{stationName(station.name)}</Text>
+              {station === giftAt ? (
+                <Text style={thai.fine}>{lockText(gift, best)}</Text>
+              ) : station === next ? (
+                <Text style={thai.fine}>อีก {kmLeft(toNext)} กม.</Text>
+              ) : (
+                got && <Text style={thai.fine}>ได้แบบ{got.name}แล้ว</Text>
+              )}
             </View>
-            {first &&
-              unlocks
-                .filter(({ km }) => stations.find((s) => s.km >= km) === station)
-                .map(({ name, km }) => (
-                  <Text key={name} style={[styles.unlock, km * 1000 <= best && styles.unlocked]}>
-                    {km * 1000 <= best ? `ได้แบบ${name}แล้ว ${mood.love}` : `ถึงแล้วได้แบบ${name} 🎁`}
-                  </Text>
-                ))}
-          </View>
-        ))}
+          );
+        })}
         <View
           accessible
           accessibilityRole="image"
@@ -147,8 +192,26 @@ export function JourneyScreen({ runs, best, trip, onTrip, unlocks }: Props) {
         >
           <Train arrived={!next} />
         </View>
-      </ScrollView>
+      </View>
+      {stations.length > few && <Button rank="link" label={all ? 'ดูแค่ช่วงนี้' : 'ดูทั้งสาย'} style={styles.more} onPress={() => setAll(!all)} />}
     </View>
+  );
+
+  const edges = { paddingLeft: insets.left, paddingRight: insets.right };
+  if (short)
+    return (
+      <View style={[styles.page, styles.row, edges]}>
+        <ScrollView style={styles.flex}>{words}</ScrollView>
+        <ScrollView ref={scroll} style={{ flexGrow: 0, flexBasis: `${LINE_SHARE * 100}%` }}>
+          {line}
+        </ScrollView>
+      </View>
+    );
+  return (
+    <ScrollView ref={scroll} style={[styles.page, edges]}>
+      {words}
+      {line}
+    </ScrollView>
   );
 }
 
@@ -186,55 +249,23 @@ function Train({ arrived }: { arrived: boolean }) {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
   row: { flexDirection: 'row' },
-  header: { paddingBottom: 12, borderBottomWidth: 1, borderColor: color.line, overflow: 'hidden' },
-  headerLeft: { width: '42%', paddingBottom: 0, borderBottomWidth: 0, borderRightWidth: 1 },
-  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 20 },
-  label: { fontFamily: font.textBold, fontSize: 20, lineHeight: 32, color: color.soot },
-  labelShort: { fontSize: 17, lineHeight: 28 },
-  unit: { fontFamily: font.textMed, fontSize: 20, lineHeight: 60, color: color.soot },
-  unitShort: { lineHeight: 52 },
-  total: { fontFamily: font.numItalic, fontSize: 68 },
-  totalShort: { fontSize: 56 },
-  next: { fontFamily: font.textMed, fontSize: 18, lineHeight: 28, color: color.soot },
-  nextShort: { fontSize: 16, lineHeight: 26 },
-  toNext: { fontFamily: font.num, fontSize: 22, lineHeight: 22 },
-  gift: { fontFamily: font.text, fontSize: 15, lineHeight: 24, color: color.soot },
-  trip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    minHeight: 44,
-    marginTop: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    backgroundColor: color.padSoft,
-  },
-  tripDone: { minHeight: 56, justifyContent: 'center', backgroundColor: color.ginger },
-  tripText: { flexShrink: 1, fontFamily: font.textBold, fontSize: 16, lineHeight: 26, color: color.soot },
-  change: { fontFamily: font.text, fontSize: 14, lineHeight: 26, color: color.soot, textDecorationLine: 'underline' },
-  stations: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingBottom: 24 },
-  station: { height: GAP, top: TOP - 14, marginLeft: MARK + 22, marginRight: 20 },
-  stationNarrow: { marginRight: 12 },
-  // จอแคบ ชื่อยาวกับเลขสี่หลักอยู่บรรทัดเดียวกันไม่พอ ให้เลขลงบรรทัดใหม่ · ช่องไฟ 6 ให้ชุมทางบางซื่อที่มีป้ายของขวัญยังอยู่บรรทัดเดียว
-  sign: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6, justifyContent: 'space-between', alignItems: 'baseline' },
-  name: { flexShrink: 1, fontFamily: font.textMed, fontSize: 18, lineHeight: 28, color: color.ash },
-  nameReached: { fontFamily: font.textBold, color: color.soot },
-  small: { flexShrink: 0, fontFamily: font.text, fontSize: 14, lineHeight: 28, color: color.ash },
-  km: { fontFamily: font.num, fontSize: 18 },
-  unlock: {
-    alignSelf: 'flex-start',
-    marginTop: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    borderRadius: 14,
-    fontFamily: font.textMed,
-    fontSize: 15,
-    lineHeight: 24,
-    color: color.soot,
-    backgroundColor: color.padSoft,
-  },
-  unlocked: { backgroundColor: color.ginger },
+  flex: { flex: 1 },
+  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: space.edge },
+  patch: { position: 'absolute', top: -4 },
+  number: { ...thai.body, lineHeight: barlow.large.lineHeight, marginTop: space.inside },
+  bar: { height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: color.line },
+  done: { height: 8, minWidth: 8, borderRadius: 4, backgroundColor: color.ginger },
+  gift: { marginTop: space.inside },
+  touch: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', marginTop: space.inside },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingLeft: 14, paddingRight: 10, borderWidth: 1.5, borderColor: color.ash, borderRadius: radius.chip },
+  shrink: { flexShrink: 1 },
+  pressed: { opacity: 0.5 },
+  left: { alignSelf: 'flex-start' },
+  go: { marginTop: space.control },
+  line: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', marginTop: space.inside, paddingBottom: space.control },
+  stop: { marginLeft: POST + 24, marginRight: space.edge },
+  km: { lineHeight: barlow.medium.lineHeight },
+  ahead: { color: color.ash },
+  more: { alignSelf: 'flex-start', marginLeft: POST + 24 },
   cat: { position: 'absolute', left: 12, top: 5, width: 70, height: 70 },
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { centerOf, covers, FACTS, follow, followPet, LINES, nextLine, nextTurn, readStickers, reshape, resized, type Fingers, type Spot, type Sticker } from './stickers.ts';
+import { centerOf, covers, FACTS, follow, followPet, LINES, MOST, nextLine, nextTurn, readStickers, reshape, resized, type Fingers, type Spot, type Sticker } from './stickers.ts';
 
 const card = { width: 1080, height: 1920 };
 const box = { width: 400, height: 100 };
@@ -126,4 +126,38 @@ test('การ์ดที่เก็บไว้ก่อนมี stack ไ�
   // รุ่นแรกสุดเก็บเป็น { ชื่อ: ที่วาง }
   const first = readStickers({ route: { on: true, x: 0.1, y: 0.9 }, pace: { on: false, x: 0, y: 0 } }, BLANK, []);
   assert.deepEqual([find(first, 'route'), find(first, 'stack')], [{ ...find(BLANK, 'route'), x: 0.1, y: 0.9 }, find(BLANK, 'stack')]);
+});
+
+test('สติกเกอร์ตกแต่ง: ของเสียทิ้งเฉพาะชิ้น จำกัด 12 ชิ้น ตัดคำยาว และบอลลูนเปล่าอยู่ได้', () => {
+  const decor = (id: string, name: string, extra: object = {}) => ({ ...middle, id, kind: 'decor', decor: name, ...extra });
+  const input = [
+    ...BLANK,
+    decor('d1', 'running-shoe'),
+    decor('bad-id', 'sweat-towel'),
+    decor('bad-extra', 'paw-stamp'),
+    decor('bad-obj-words', 'running-shoe', { words: 'ไม่ควรมี' }),
+    decor('bad-type', 'cheer-done', { words: 123 }),
+    decor('empty-ok', 'cheer-easy', { words: '   ' }),
+    decor('no-words-ok', 'cheer-tired'),
+    decor('trim-ok', 'cheer-fight', { words: '  ' + 'กู้'.repeat(30) + '  ' }),
+  ];
+  const got = readStickers(input, BLANK, []);
+  const decors = got.filter((s) => s.kind === 'decor');
+  assert.deepEqual(decors.map((s) => s.id), ['d1', 'empty-ok', 'no-words-ok', 'trim-ok']);
+  assert.equal('words' in decors[1], false);
+  assert.equal('words' in decors[2], false);
+  assert.equal(decors[3].kind === 'decor' && decors[3].words, 'กู้'.repeat(24));
+  // ชิ้นเก่าทั้งหมดไม่ขยับและไม่ถูกแก้
+  assert.deepEqual(got.slice(0, BLANK.length), BLANK);
+
+  // ของเสียไม่กินโควตา 12 ชิ้น และเกิน 12 ชิ้นตัดที่ 12
+  const many = [
+    ...BLANK,
+    decor('bad-before', 'unknown-id'),
+    decor('bad-words-before', 'cheer-done', { words: null }),
+    ...Array.from({ length: MOST + 3 }, (_, i) => decor(`m${i}`, 'little-train')),
+  ];
+  const kept = readStickers(many, BLANK, []).filter((s) => s.kind === 'decor');
+  assert.equal(kept.length, MOST);
+  assert.deepEqual(kept.map((s) => s.id), Array.from({ length: MOST }, (_, i) => `m${i}`));
 });

@@ -3,13 +3,17 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type Sc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { useBack } from './back';
+import { Button } from './Button';
+import { Chip } from './Chips';
+import { Header } from './Header';
+import { Icon } from './Icon';
 import { COLUMN, useLayout } from './layout';
 import { MoodFace } from './MoodFace';
-import { mood, pet, sound } from './pets';
+import { pet, sound } from './pets';
 import { RECORD_NAMES, recordRun, RECORDS, recordValue } from './records';
 import { axisTop, periodRun, report, type Bar, type Report, type Span } from './report';
 import { clamp } from './stickers';
-import { color, font } from './theme';
+import { barlow, color, font, space, thai } from './theme';
 import { formatKm, formatPace, formatTime, pace, type Run } from './track';
 
 const SPANS: { span: Span; label: string }[] = [
@@ -34,7 +38,7 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
   // เป็นเวลาของรอบวิ่งจริงเสมอ สลับช่วงแล้วจะได้ไม่เจอหน้าว่าง
   const [at, setAt] = useState(() => from?.at ?? Math.max(...runs.map((run) => run.startedAt)));
   const [picked, setPicked] = useState<number | null>(null);
-  const page = Math.min(width - insets.left - insets.right, COLUMN) - 40;
+  const page = Math.min(width - insets.left - insets.right, COLUMN) - space.edge * 2;
 
   function show(nextSpan: Span, nextAt: number) {
     setSpan(nextSpan);
@@ -59,74 +63,61 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
     return (
       <>
         {records.length > 0 && (
-          <>
-            <Text style={styles.heading} accessibilityRole="header">
-              สถิติดีที่สุด 🏅
-            </Text>
-            <View style={styles.records}>
-              {records.map(({ kind, run, value, unit }) => (
-                <Pressable
-                  key={kind}
-                  onPress={() => onOpen(run, { span, at })}
-                  accessibilityRole="button"
-                  accessibilityHint="เปิดการ์ดของรอบนี้"
-                  style={({ pressed }) => [styles.record, pressed && styles.pressed]}
-                >
-                  <Text style={styles.small}>{RECORD_NAMES[kind]}</Text>
-                  <Text style={styles.rowUnit}>
-                    <Text style={styles.km}>{value}</Text> {unit}
-                  </Text>
-                  <Text style={styles.small}>{new Date(run.startedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </>
+          <View role="group" aria-label="สถิติดีที่สุด" style={styles.records}>
+            {records.map(({ kind, run, value, unit }) => (
+              <Pressable
+                key={kind}
+                onPress={() => onOpen(run, { span, at })}
+                accessibilityRole="button"
+                accessibilityHint="เปิดการ์ดของรอบนี้"
+                style={({ pressed }) => [styles.record, pressed && styles.pressed]}
+              >
+                <Text style={thai.fine}>{RECORD_NAMES[kind]}</Text>
+                <Text style={styles.unit}>
+                  <Text style={barlow.medium}>{value}</Text> {unit}
+                </Text>
+                <View style={styles.date}>
+                  <Text style={thai.fine}>{new Date(run.startedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
+                  <Icon name="next" size={16} color={color.ash} />
+                </View>
+              </Pressable>
+            ))}
+          </View>
         )}
-        <View role="tablist" style={styles.tabs}>
+        <View role="group" aria-label="ดูเป็น" style={styles.spans}>
           {SPANS.map((tab) => (
-            <Pressable
-              key={tab.span}
-              onPress={() => show(tab.span, bar.runs[0]?.startedAt ?? at)}
-              role="tab"
-              aria-selected={tab.span === span}
-              style={({ pressed }) => [styles.tab, tab.span === span && styles.tabOn, pressed && styles.pressed]}
-            >
-              <Text style={[styles.tabText, tab.span === span && styles.tabTextOn]}>{tab.label}</Text>
-            </Pressable>
+            <Chip key={tab.span} label={tab.label} selected={tab.span === span} onPress={() => show(tab.span, bar.runs[0]?.startedAt ?? at)} />
           ))}
         </View>
         <View style={styles.period}>
-          <Arrow label="ก่อนหน้า" d="M10 2L2 10L10 18" to={all.prev} onGo={(t) => show(span, t)} />
-          <Text style={styles.periodText} accessibilityRole="header">
+          <Text style={[thai.heading, styles.flex]} accessibilityRole="header">
             {all.title}
           </Text>
-          <Arrow label="ถัดไป" d="M2 2L10 10L2 18" to={all.next} onGo={(t) => show(span, t)} />
+          <Arrow label="ก่อนหน้า" icon="back" to={all.prev} onGo={(t) => show(span, t)} />
+          <Arrow label="ถัดไป" icon="next" to={all.next} onGo={(t) => show(span, t)} />
         </View>
 
-        <Text style={styles.unit}>
-          <Text style={styles.total}>{formatKm(all.distance)}</Text> กม.
+        <Text style={styles.total}>
+          <Text style={barlow.large}>{formatKm(all.distance)}</Text> กม.
         </Text>
         <View style={styles.stats}>
           <Stat value={String(all.count)} label="รอบ" />
           <Stat value={formatTime(all.activeMs)} label="เวลารวม" />
-          <Stat value={formatPace(pace(all.distance, all.activeMs))} label="เฉลี่ย นาที/กม." />
+          <Stat value={formatPace(pace(all.distance, all.activeMs))} label="เพซเฉลี่ย" />
         </View>
         {span !== 'year' && (
-          <Pressable
+          <Button
+            rank="secondary"
+            label={`ทำการ์ดสรุป${span === 'day' ? 'เดือน' : 'ปี'}นี้`}
+            style={styles.make}
             onPress={() => onOpen(periodRun(runs, span === 'day' ? 'month' : 'year', at), { span, at })}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.make, pressed && styles.pressed]}
-          >
-            <Text style={styles.backText}>ทำการ์ดสรุป{span === 'day' ? 'เดือน' : 'ปี'}นี้ 🎨</Text>
-          </Pressable>
+          />
         )}
 
         <View style={styles.picked}>
-          <Text style={styles.name}>{bar.name}</Text>
-          <Text style={styles.small}>
-            {bar.runs.length > 0
-              ? `${formatKm(bar.distance)} กม. · เวลา ${formatTime(bar.activeMs)} · ${bar.runs.length} รอบ`
-              : `ไม่มีรอยเท้า ${pet.name}นอนอยู่ ${mood.rest}`}
+          <Text style={thai.label}>{bar.name}</Text>
+          <Text style={thai.fine}>
+            {bar.runs.length > 0 ? `${formatKm(bar.distance)} กม. · เวลา ${formatTime(bar.activeMs)} · ${bar.runs.length} รอบ` : `ไม่มีรอยเท้า ${pet.name}นอนอยู่`}
           </Text>
           {bar.runs.length === 0 && <MoodFace face="sleepy" style={styles.sleeper} />}
         </View>
@@ -160,21 +151,16 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
   }
 
   return (
-    <ScrollView ref={scroll} style={styles.page} contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24, alignItems: 'center' }}>
+    <ScrollView ref={scroll} style={styles.page} contentContainerStyle={{ paddingTop: insets.top + 4, paddingBottom: insets.bottom + 24, alignItems: 'center' }}>
       <View style={{ width: page }}>
-        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="กลับ" style={styles.back}>
-          <Text style={styles.backText}>🏠 กลับ</Text>
-        </Pressable>
-        <Text style={styles.title} accessibilityRole="header">
-          รายงานรอยเท้า 🐾
-        </Text>
+        <Header title="สถิติ" onBack={onBack} />
         {runs.length > 0 ? (
           body()
         ) : (
           <View style={styles.empty}>
             <Image source={pet.face!} style={styles.face} accessible={false} />
             {/* ขึ้นบรรทัดเอง เพราะเบราว์เซอร์ตัดกลางชื่อน้อง */}
-            <Text style={styles.emptyText}>{`ยังไม่มีรอยเท้าให้นับเลย\nออกไปวิ่งกับ${pet.name}ก่อนนะ${sound} ${mood.love}`}</Text>
+            <Text style={styles.emptyText}>{`ยังไม่มีรอยเท้าให้นับเลย\nออกไปวิ่งกับ${pet.name}ก่อนนะ${sound}`}</Text>
           </View>
         )}
       </View>
@@ -182,7 +168,7 @@ export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from
   );
 }
 
-function Arrow({ label, d, to, onGo }: { label: string; d: string; to: number | null; onGo(at: number): void }) {
+function Arrow({ label, icon, to, onGo }: { label: string; icon: 'back' | 'next'; to: number | null; onGo(at: number): void }) {
   return (
     <Pressable
       onPress={() => to !== null && onGo(to)}
@@ -191,18 +177,16 @@ function Arrow({ label, d, to, onGo }: { label: string; d: string; to: number | 
       accessibilityLabel={label}
       style={({ pressed }) => [styles.arrow, to === null && styles.off, pressed && styles.pressed]}
     >
-      <Svg width={12} height={20}>
-        <Path d={d} fill="none" stroke={color.soot} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-      </Svg>
+      <Icon name={icon} />
     </Pressable>
   );
 }
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <View accessible style={styles.stat}>
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.small}>{label}</Text>
+    <View accessible style={styles.flex}>
+      <Text style={barlow.small}>{value}</Text>
+      <Text style={thai.fine}>{label}</Text>
     </View>
   );
 }
@@ -211,12 +195,13 @@ function Row({ name, detail, distance, hint, onPress }: { name: string; detail: 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityHint={hint} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <View style={styles.flex}>
-        <Text style={styles.name}>{name}</Text>
-        <Text style={styles.small}>{detail}</Text>
+        <Text style={thai.label}>{name}</Text>
+        <Text style={thai.fine}>{detail}</Text>
       </View>
-      <Text style={styles.rowUnit}>
-        <Text style={styles.km}>{formatKm(distance)}</Text> กม.
+      <Text style={styles.unit}>
+        <Text style={barlow.medium}>{formatKm(distance)}</Text> กม.
       </Text>
+      <Icon name="next" size={20} color={color.ash} />
     </Pressable>
   );
 }
@@ -233,10 +218,9 @@ function Chart({ all, span, picked, width, onPick }: { all: Report; span: Span; 
   const slot = (width - GUTTER) / bars.length;
   const thick = Math.min(24, slot * 0.68);
   const floor = TOP + PLOT;
-  // ชื่อเดือนต้องการช่องกว้าง 25 เลขปี 31 ช่องแคบกว่านั้นชื่อชนกัน จึงเว้นบอกเป็นช่วง
-  const step = Math.ceil((span === 'year' ? 31 : 25) / slot);
+  // ชื่อเดือนต้องการช่องกว้าง 32 เลขปี 36 ช่องแคบกว่านั้นชื่อชนกัน จึงเว้นบอกเป็นช่วง
+  const step = Math.ceil((span === 'year' ? 36 : 32) / slot);
   const labelled = (i: number) => (span === 'day' ? i === 0 || (i + 1) % 5 === 0 : i % step === 0);
-  const labelSize = span === 'month' && step === 1 && slot < 30 ? 11 : 12;
 
   function pickAt(x: number) {
     const bar = bars[clamp(Math.floor((x - GUTTER) / slot), 0, bars.length - 1)];
@@ -261,7 +245,7 @@ function Chart({ all, span, picked, width, onPick }: { all: Report; span: Span; 
       <Svg width={width} height={floor + 24} style={{ pointerEvents: 'none', overflow: 'visible' }}>
         <Rect x={GUTTER + bars.indexOf(picked) * slot} y={TOP} width={slot} height={PLOT} fill={color.padSoft} />
         <Rect x={GUTTER + bars.indexOf(picked) * slot} y={floor} width={slot} height={3} fill={color.soot} />
-        <SvgText x={GUTTER - 6} y={12} textAnchor="end" fontFamily={font.text} fontSize={12} fill={color.ash}>
+        <SvgText x={GUTTER - 6} y={12} textAnchor="end" fontFamily={font.text} fontSize={14} fill={color.ash}>
           กม.
         </SvgText>
         {[top, top / 2, 0].map((meters) => {
@@ -269,7 +253,7 @@ function Chart({ all, span, picked, width, onPick }: { all: Report; span: Span; 
           return (
             <G key={meters}>
               <Line x1={GUTTER} x2={width} y1={y} y2={y} stroke={color.line} strokeWidth={1} />
-              <SvgText x={GUTTER - 6} y={y + 4} textAnchor="end" fontFamily={font.num} fontSize={13} fill={color.ash}>
+              <SvgText x={GUTTER - 6} y={y + 4} textAnchor="end" fontFamily={font.num} fontSize={14} fill={color.ash}>
                 {meters / 1000}
               </SvgText>
             </G>
@@ -291,7 +275,7 @@ function Chart({ all, span, picked, width, onPick }: { all: Report; span: Span; 
                 />
               )}
               {labelled(i) && (
-                <SvgText x={middle} y={floor + 18} textAnchor="middle" fontFamily={on ? font.textBold : font.text} fontSize={labelSize} fill={on ? color.soot : color.ash}>
+                <SvgText x={middle} y={floor + 18} textAnchor="middle" fontFamily={on ? font.textBold : font.text} fontSize={14} fill={on ? color.soot : color.ash}>
                   {bar.label}
                 </SvgText>
               )}
@@ -306,37 +290,23 @@ function Chart({ all, span, picked, width, onPick }: { all: Report; span: Span; 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
   flex: { flex: 1 },
-  pressed: { opacity: 0.7 },
-  back: { alignSelf: 'flex-start', minWidth: 44, minHeight: 44, justifyContent: 'center' },
-  backText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
-  title: { fontFamily: font.textBold, fontSize: 26, lineHeight: 42, color: color.soot },
-  heading: { fontFamily: font.textBold, fontSize: 16, lineHeight: 26, color: color.soot },
-  records: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 8 },
-  record: { flex: 1, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: color.padSoft },
-  tabs: { flexDirection: 'row', marginTop: 8, borderRadius: 22, backgroundColor: color.padSoft },
-  tab: { flex: 1, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  tabOn: { backgroundColor: color.ginger },
-  tabText: { fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.ash },
-  tabTextOn: { fontFamily: font.textBold, color: color.soot },
-  period: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
-  periodText: { fontFamily: font.textBold, fontSize: 19, lineHeight: 31, color: color.soot },
+  pressed: { opacity: 0.5 },
+  records: { flexDirection: 'row', gap: space.edge, marginTop: space.inside, marginBottom: space.inside },
+  record: { flex: 1 },
+  unit: { ...thai.body, lineHeight: barlow.medium.lineHeight },
+  date: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  spans: { flexDirection: 'row', gap: space.inside, marginTop: space.control },
+  period: { flexDirection: 'row', alignItems: 'center', marginTop: space.inside, marginRight: -10 }, // ลูกศรอยู่กลางที่แตะ ปลายจะได้ตรงขอบขวา
   arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.25 },
-  unit: { fontFamily: font.textMed, fontSize: 20, lineHeight: 64, color: color.soot, textAlign: 'center' },
-  total: { fontFamily: font.numItalic, fontSize: 64 },
+  total: { ...thai.body, lineHeight: barlow.large.lineHeight },
   stats: { flexDirection: 'row' },
-  stat: { flex: 1, alignItems: 'center' },
-  statValue: { fontFamily: font.num, fontSize: 24, lineHeight: 30, color: color.soot },
-  make: { minHeight: 48, marginTop: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: color.pad },
-  small: { fontFamily: font.text, fontSize: 14, lineHeight: 22, color: color.ash },
-  picked: { marginTop: 16, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: color.padSoft },
-  sleeper: { position: 'absolute', right: 8, top: 4, width: 52, height: 52 },
-  name: { fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
-  chart: { marginTop: 8, marginBottom: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: 10, borderTopWidth: 1, borderTopColor: color.line },
-  rowUnit: { fontFamily: font.textMed, fontSize: 14, lineHeight: 34, color: color.soot },
-  km: { fontFamily: font.numItalic, fontSize: 28 },
-  empty: { alignItems: 'center', marginTop: 24 },
+  make: { marginTop: space.control },
+  picked: { marginTop: space.between },
+  sleeper: { position: 'absolute', right: 0, top: 0, width: 52, height: 52 },
+  chart: { marginTop: space.inside, marginBottom: space.control },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.inside, minHeight: 56, paddingVertical: space.inside, borderTopWidth: 1, borderTopColor: color.line },
+  empty: { alignItems: 'center', marginTop: space.between },
   face: { width: 200, height: 200 },
-  emptyText: { fontFamily: font.text, fontSize: 18, lineHeight: 28, color: color.soot, textAlign: 'center' },
+  emptyText: { ...thai.body, textAlign: 'center' },
 });

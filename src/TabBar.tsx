@@ -3,16 +3,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
 import { useBack } from './back';
 import { pet } from './pets';
-import { color, font } from './theme';
+import { color, font, thai } from './theme';
 
 const TABS = [
   { name: 'home', label: 'ออกวิ่ง', Icon: Paw },
-  { name: 'journey', label: 'เส้นทางรถด่วน', Icon: Train },
+  { name: 'journey', label: 'ทริปรถด่วน', Icon: Train },
   { name: 'feedback', label: `บอก${pet.name}`, Icon: Bubble },
 ] as const;
 export type Tab = (typeof TABS)[number]['name'];
 
-export function TabBar({ tab, onChange }: { tab: Tab; onChange(tab: Tab): void }) {
+/** news คือแท็บที่มีของใหม่ยังไม่ได้เปิดดู ขึ้นจุดที่ไอคอน */
+export function TabBar({ tab, news, onChange }: { tab: Tab; news?: Tab; onChange(tab: Tab): void }) {
   const insets = useSafeAreaInsets();
   useBack(tab !== 'home' && (() => onChange('home')));
   return (
@@ -25,11 +26,12 @@ export function TabBar({ tab, onChange }: { tab: Tab; onChange(tab: Tab): void }
             onPress={() => onChange(name)}
             role="tab"
             aria-selected={on}
-            accessibilityLabel={label}
+            accessibilityLabel={news === name ? `${label} มีคำตอบใหม่` : label}
             style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
           >
             <View style={[styles.icon, on && styles.iconOn]}>
               <Icon on={on} />
+              {news === name && <View style={styles.dot} />}
             </View>
             <Text style={[styles.label, on && styles.labelOn]}>{label}</Text>
           </Pressable>
@@ -103,7 +105,9 @@ const styles = StyleSheet.create({
   tab: { flex: 1, maxWidth: 160, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
   icon: { width: 60, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   iconOn: { backgroundColor: color.padSoft },
-  label: { fontFamily: font.textMed, fontSize: 13, lineHeight: 20, color: color.ash },
+  // ขอบเข้มไว้ เพราะสีหลักของน้องบางตัวอ่อนจนกลืนกับพื้นขาว
+  dot: { position: 'absolute', top: 0, right: 10, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: color.soot, backgroundColor: color.ginger },
+  label: { ...thai.fine, fontFamily: font.textMed },
   labelOn: { fontFamily: font.textBold, color: color.soot },
   pressed: { opacity: 0.7 },
 });

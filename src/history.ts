@@ -3,16 +3,15 @@ import type { Run } from './track.ts';
 
 type History = ReturnType<typeof splitHistory>;
 export type Month = History['older'][number];
-export type HistoryRow = { run: Run; month?: undefined } | { month: Month; open: boolean; first: boolean };
+export type HistoryRow = { run: Run; month?: undefined } | { month: Month; open: boolean };
 
 /** touched คือเดือนที่กดเปิดหรือพับเอง ที่เหลือพับไว้ ยกเว้นเดือนใหม่สุดตอนที่ไม่มีรอบล่าสุดให้ดูเลย */
 export function historyRows({ recent, older }: History, touched: { [key: string]: boolean }): HistoryRow[] {
   return [
     ...recent.map((run) => ({ run })),
     ...older.flatMap((month, i) => {
-      const first = i === 0;
-      const open = touched[month.key] ?? (first && !recent.length);
-      return [{ month, open, first }, ...(open ? month.runs.map((run) => ({ run })) : [])];
+      const open = touched[month.key] ?? (i === 0 && !recent.length);
+      return [{ month, open }, ...(open ? month.runs.map((run) => ({ run })) : [])];
     }),
   ];
 }

@@ -1,10 +1,10 @@
 /** province มีเฉพาะสถานีที่เลือกเป็นต้นทางหรือปลายทางได้ also คือชื่ออื่นที่คนใช้ค้น */
 export type Station = { name: string; km: number; province?: string; also?: string };
 
-// ทางรถไฟสายเหนือ ระยะจากกรุงเทพ
+// ทางรถไฟสายเหนือ ระยะจากกรุงเทพ · ไม่มีสามเสน ชื่อย่านกลางเมืองทำให้คนนึกว่าเป็นรถไฟฟ้า
+// shortcut: รังสิตถึงอยุธยาห่าง 41 กม. ไม่มีป้ายหยุดเล็ก ๆ คั่น เพราะยังไม่มีหลักกิโลเมตรที่ตรวจแล้ว ได้เมื่อไรค่อยเติม
 export const STATIONS: Station[] = [
   { name: 'กรุงเทพ', km: 0, province: 'กรุงเทพ', also: 'กรุงเทพมหานคร กรุงเทพฯ กทม. หัวลำโพง' },
-  { name: 'สามเสน', km: 4.8 },
   { name: 'ชุมทางบางซื่อ', km: 7.5 },
   { name: 'ดอนเมือง', km: 22.2 },
   { name: 'รังสิต', km: 29.8, province: 'ปทุมธานี' },
@@ -148,13 +148,26 @@ export function placeName(station: string) {
   return province && [...provinces].find((p) => p[1] === province)![0] === station ? province : station;
 }
 
-/** จังหวัดที่ตรงกับคำค้น แยกตามสาย */
+// คนละที่กับสถานีรถไฟฟ้า จึงบอกให้ชัดทุกครั้งที่พูดถึงกรุงเทพในฐานะสถานี
+const terminal = (station: string) => (station === STATIONS[0].name ? ' (หัวลำโพง)' : '');
+
+export const stationName = (station: string) => `สถานีรถไฟ${station}${terminal(station)}`;
+
+export const tripName = ({ from, to }: { from: string; to: string }) => [from, to].map((end) => placeName(end) + terminal(end)).join(' → ');
+
+// กรุงเทพถึงบ้านภาชีเป็นรางที่ทุกสายใช้ร่วมกัน ผ่านแค่ช่วงนี้ยังบอกไม่ได้ว่าเป็นสายไหน
+const SHARED = new Set(LINES[0].tracks[0].filter(({ km }) => km <= 90).map(({ name }) => name));
+
+/** ชื่อสายที่สถานีเหล่านี้อยู่ เช่น สายเหนือและสายอีสาน */
+export const linesOf = (stops: Station[]) =>
+  LINES.filter(({ tracks }) => tracks.flat().some(({ name }) => !SHARED.has(name) && stops.some((stop) => stop.name === name)))
+    .map(({ name }) => name)
+    .join('และ') || LINES[0].name;
+
+/** สถานีที่จังหวัดหรือชื่อตรงกับคำค้น */
 export function findPlaces(query: string) {
   const word = query.replace(/\s/g, '').replace(/^(จังหวัด|จ\.)/, '');
-  return LINES.map(({ name, tracks }) => ({
-    name,
-    places: tracks.flat().filter((s) => s.province && `${s.province} ${s.name} ${s.also ?? ''}`.includes(word)),
-  })).filter(({ places }) => places.length > 0);
+  return LINES.flatMap(({ tracks }) => tracks.flat()).filter((s) => s.province && `${s.province} ${s.name} ${s.also ?? ''}`.includes(word));
 }
 
 const links = new Map<string, Map<string, number>>();

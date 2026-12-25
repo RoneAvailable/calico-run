@@ -1,51 +1,40 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
-import { color, font } from './theme';
+import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { color, font, radius, space, thai } from './theme';
 
-/** ปุ่มใหญ่ของหน้าวิ่ง icon คือแสดงแต่อีโมจิ ให้ที่กับปุ่มข้าง ๆ */
-export function Button({
-  label,
-  emoji,
-  onPress,
-  kind = 'main',
-  disabled = false,
-  icon = false,
-}: {
+/**
+ * primary มีได้ปุ่มเดียวต่อหน้า และเป็นปุ่มเดียวที่ใส่อีโมจิ · secondary เป็นกรอบ · link เป็นข้อความ
+ * name คือชื่อให้อ่านออกเสียงเมื่อ label สั้นไป ต้องมีคำใน label อยู่ด้วย · style ใช้จัดที่ทางเท่านั้น
+ */
+export function Button({ label, name = label, emoji, rank = 'primary', disabled = false, style, onPress }: {
   label: string;
-  emoji: string;
-  onPress(): void;
-  kind?: 'main' | 'dark' | 'soft';
+  name?: string;
+  emoji?: string;
+  rank?: 'primary' | 'secondary' | 'link';
   disabled?: boolean;
-  icon?: boolean;
+  style?: StyleProp<ViewStyle>;
+  onPress(): void;
 }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.button, icon && styles.icon, styles[kind], (pressed || disabled) && styles.dim]}
+      accessibilityLabel={name}
+      style={({ pressed }) => [styles.button, styles[rank], style, (pressed || disabled) && styles.dim]}
     >
-      <Text style={[styles.buttonText, kind === 'main' && styles.mainText, kind === 'dark' && styles.darkText]}>
-        {icon ? emoji : `${label} ${emoji}`}
-      </Text>
+      <Text style={rank === 'link' ? styles.linkText : [styles.text, rank === 'secondary' && styles.quiet]}>{emoji ? `${label} ${emoji}` : label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  button: {
-    flex: 1,
-    minHeight: 56,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  icon: { flexGrow: 0, flexBasis: 56 },
-  main: { backgroundColor: color.ginger },
-  dark: { backgroundColor: color.soot },
-  soft: { backgroundColor: color.padSoft },
+  button: { alignItems: 'center', justifyContent: 'center' },
+  primary: { minHeight: 56, paddingHorizontal: space.edge, borderRadius: radius.button, backgroundColor: color.ginger },
+  secondary: { minHeight: 48, paddingHorizontal: space.edge, borderRadius: radius.button, borderWidth: 2, borderColor: color.soot },
+  link: { minWidth: 44, minHeight: 44 },
+  text: { ...thai.heading, textAlign: 'center' },
+  quiet: { fontFamily: font.textMed },
+  // เส้นใต้เป็นขอบกล่อง ไม่ใช้ขีดเส้นใต้ของตัวหนังสือ มันตัดผ่านสระอุ สระอู
+  linkText: { ...thai.label, borderBottomWidth: 2, borderBottomColor: color.ginger },
   dim: { opacity: 0.5 },
-  buttonText: { fontFamily: font.textBold, fontSize: 18, lineHeight: 28, color: color.soot },
-  mainText: { fontSize: 28, lineHeight: 44 },
-  darkText: { color: color.fur },
 });

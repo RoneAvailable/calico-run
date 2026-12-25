@@ -1,3 +1,5 @@
+import { cleanWords, isBubble, isDecor, type DecorId } from './decorList.ts';
+
 // ของที่แปะบนการ์ดแบบ "จัดเอง" เป็นรายการเดียว เรียงจากล่างขึ้นบน
 // ในรายการไม่มีข้อความหรือข้อมูลของรอบวิ่ง จึงยกทั้งรายการไปใช้กับการ์ดใบไหนก็ได้
 
@@ -22,7 +24,11 @@ type Point = { x: number; y: number };
 // x, y คือสัดส่วนของที่ว่างในการ์ด: 0 ชิดซ้ายหรือบน 1 ชิดขวาหรือล่าง
 // ค่าในช่วงนี้จึงอยู่ในการ์ดเสมอ แม้เปลี่ยนขนาดการ์ดหรือชื่อยาวขึ้น
 export type Spot = Point & { size: number; turn: number };
-type What = { kind: Fact; on: boolean; line?: Line } | { kind: 'pet'; pet: string; face: Face } | { kind: 'cutout'; cutout: string };
+type What =
+  | { kind: Fact; on: boolean; line?: Line }
+  | { kind: 'pet'; pet: string; face: Face }
+  | { kind: 'cutout'; cutout: string }
+  | { kind: 'decor'; decor: DecorId; words?: string };
 export type Sticker = Spot & { id: string } & What;
 export type Extra = Exclude<What, { on: boolean }>;
 
@@ -132,11 +138,17 @@ export function readStickers(old: any, blank: Sticker[], pets: string[]): Sticke
     });
   }
   const ids = new Set<string>();
-  const left = { pet: MOST, cutout: MOST };
+  const left = { pet: MOST, cutout: MOST, decor: MOST };
   const what = (s: any): What | null => {
     if (FACTS.includes(s?.kind) && typeof s.on === 'boolean') return { kind: s.kind, on: s.on, ...(s.kind === 'route' && LINES.includes(s.line) && { line: s.line }) };
     if (s?.kind === 'pet' && pets.includes(s.pet) && FACES.includes(s.face) && left.pet-- > 0) return { kind: 'pet', pet: s.pet, face: s.face };
     if (s?.kind === 'cutout' && typeof s.cutout === 'string' && left.cutout-- > 0) return { kind: 'cutout', cutout: s.cutout };
+    if (s?.kind === 'decor' && isDecor(s.decor)) {
+      if (s.words !== undefined && (!isBubble(s.decor) || typeof s.words !== 'string')) return null;
+      if (left.decor-- <= 0) return null;
+      const words = typeof s.words === 'string' ? cleanWords(s.words) : '';
+      return { kind: 'decor', decor: s.decor, ...(words && { words }) };
+    }
     return null;
   };
   const kept = old.flatMap((s): Sticker[] => {

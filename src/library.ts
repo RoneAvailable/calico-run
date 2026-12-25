@@ -3,6 +3,7 @@
 import type { Cutout } from './cardStore.ts';
 import { readShow, SHOW, type Show } from './cardDetails.ts';
 import { seasonAt } from './season.ts';
+import { cleanWords, isBubble, isDecor, type DecorPick } from './decorList.ts';
 import { FACTS, MEDAL, readStickers, type Sticker } from './stickers.ts';
 
 /** หน้าตาของการ์ดแบบ "จัดเอง" ไม่มีรูปถ่ายและข้อความที่พิมพ์ จึงใช้กับรอบไหนก็ได้ */
@@ -11,10 +12,13 @@ export type Mine = Layout & { id: string; name: string };
 export type Rating = { stars: number; note: string };
 export type Use = { count: number; at: number };
 export type Library = {
+  recentDecor: DecorPick[];
   mine: Mine[]; // ใหม่อยู่หน้า
   ratings: { [key: string]: Rating };
   uses: { [key: string]: Use };
-  group: string; // ชิปที่แตะไว้ล่าสุด
+  more: boolean; // กาง "แต่งเพิ่ม" ค้างไว้
+  dragged: boolean; // เคยลากของบนการ์ดแล้ว ไม่ต้องสอนซ้ำ
+  told: string; // รอบล่าสุดที่บอกไปแล้วว่าเซฟ
 };
 export type Change = (old: Library) => Library;
 export type Named = { key: string; name: string };
@@ -25,7 +29,7 @@ export const GROUPS = [ALL, 'ล่าสุด', 'ใช้บ่อย', 'ข�
 export const MOST_MINE = 30; // แบบละไม่เกินราว 7 KB รวมแล้วยังเหลือที่ให้รอบวิ่ง
 export const LONGEST_NAME = 24;
 export const LONGEST_NOTE = 200;
-export const EMPTY: Library = { mine: [], ratings: {}, uses: {}, group: ALL };
+export const EMPTY: Library = { recentDecor: [], mine: [], ratings: {}, uses: {}, more: false, dragged: false, told: '' };
 
 const MINE = 'mine:';
 const NO_NAME = 'แบบของฉัน';
@@ -33,6 +37,9 @@ const NO_NAME = 'แบบของฉัน';
 const KINDS: { [name: string]: string | undefined } = {
   คริสต์มาส: 'เทศกาล',
   ข้ามปี: 'เทศกาล',
+  วิ่งแล้วกิน: 'ของสะสม',
+  ฟ้าหลังวิ่ง: 'เรียบ',
+  ริมหน้าต่าง: 'รถไฟ',
   จัดเอง: 'สติกเกอร์',
   เส้นทาง: 'เส้นทาง',
   เส้นใส: 'เส้นทาง',
@@ -52,6 +59,9 @@ const KINDS: { [name: string]: string | undefined } = {
 const ENGLISH: { [name: string]: string | undefined } = {
   คริสต์มาส: 'christmas xmas snow santa',
   ข้ามปี: 'new year countdown fireworks',
+  วิ่งแล้วกิน: 'food cafe coffee drink tea boba เดินแล้วกิน กาแฟ ชาไทย ชานมไข่มุก',
+  ฟ้าหลังวิ่ง: 'sky sunrise sunset clouds night ดาว เมฆ',
+  ริมหน้าต่าง: 'train window countryside วิว',
   จัดเอง: 'custom free sticker',
   สามสี: 'calico cat plain',
   โพลารอยด์: 'polaroid plain',
@@ -80,14 +90,17 @@ const kindOf = ({ key }: Named) => (isMine(key) ? 'สติกเกอร์' 
 const plain = (text: string) => text.normalize('NFKC').toLowerCase();
 const tight = (text: string) => plain(text).replace(/\s/g, '');
 
+/** แบบของเทศกาลที่กำลังฉลองอยู่ */
+export function seasonCard(now = Date.now()) {
+  const season = seasonAt(now);
+  return season && (season === 'christmas' ? 'คริสต์มาส' : 'ข้ามปี');
+}
+
 export function inGroup<T extends Named>(items: T[], group: string, library: Library, now = Date.now()): T[] {
   const { uses } = library;
   const used = () => ordered(items.filter(({ key }) => uses[key]), 'recent', library);
   if (group === ALL) {
-    const season = seasonAt(now);
-    if (!season) return items;
-    const name = season === 'christmas' ? 'คริสต์มาส' : 'ข้ามปี';
-    const first = items.find((item) => item.key === name);
+    const first = items.find((item) => item.key === seasonCard(now));
     if (!first) return items;
     const rest = items.filter((item) => item !== first);
     // การ์ดสรุปเปิดมาที่ปฏิทินเสมอ ช่องแรกจึงต้องเป็นปฏิทินต่อไป
@@ -97,6 +110,23 @@ export function inGroup<T extends Named>(items: T[], group: string, library: Lib
   if (group === 'ใช้บ่อย') return used().sort((a, b) => uses[b.key].count - uses[a.key].count);
   if (group === 'ของฉัน') return items.filter(({ key }) => isMine(key));
   return items.filter((item) => kindOf(item) === group);
+}
+
+// แถวแบบใต้การ์ดตอนยังไม่เคยใช้อะไร แบบอื่นเข้าแถวได้เมื่อถูกใช้
+const WITH_ROUTE = ['เส้นใส', 'สามสี', 'รอยเท้า', 'จัดเอง', 'ใบเสร็จ', 'โพลารอยด์'];
+const NO_ROUTE = ['สามสี', 'ใบเสร็จ', 'จัดเอง', 'โพลารอยด์', 'ป้ายเลขวิ่ง', 'เรียบ'];
+export const FEW = 6; // แถวยาวกว่านี้คนเลื่อนหาไม่เจอ
+
+/** แถวแบบใต้การ์ด ใช้บ่อยมาก่อน · items มีเฉพาะแบบที่ใช้ได้แล้ว fresh คือแบบที่เพิ่งได้ ต้องเห็นโดยไม่ต้องเลื่อน */
+export function shortList<T extends Named>(items: T[], library: Library, route: boolean, fresh: string[] = []): T[] {
+  const [first, ...rest] = [...inGroup(items, 'ใช้บ่อย', library).map(({ key }) => key), ...(route ? WITH_ROUTE : NO_ROUTE)];
+  return [...new Set([first, ...fresh, ...rest])].flatMap((key) => items.find((item) => item.key === key) ?? []).slice(0, FEW);
+}
+
+/** แบบของแอปที่การ์ดใบใหม่เริ่มใช้ รอบที่มีเส้นทางต้องเห็นเส้นทางตั้งแต่แรก */
+export function firstPick(items: Named[], library: Library, route: boolean) {
+  const drawn = (item: Named) => !route || item.key === 'จัดเอง' || kindOf(item) === 'เส้นทาง';
+  return shortList(items, library, route).find((item) => !isMine(item.key) && drawn(item))?.key ?? (route ? WITH_ROUTE : NO_ROUTE)[0];
 }
 
 /** ที่ยังไม่มีดาวหรือไม่เคยใช้อยู่ท้าย เท่ากันเรียงตามเดิม */
@@ -157,6 +187,22 @@ export const readLayout = (old: any, pets: string[]): Layout | null =>
 
 const list = (value: unknown): any[] => (Array.isArray(value) ? value : []);
 
+function recentDecor(items: unknown): DecorPick[] {
+  const kept: DecorPick[] = [];
+  for (const item of list(items)) {
+    if (!isDecor(item?.decor)) continue;
+    const decor = item.decor;
+    const words = typeof item.words === 'string' ? cleanWords(item.words) : '';
+    if (isBubble(decor) ? !words : item.words !== undefined) continue;
+    if (kept.some((p) => p.decor === decor && (p.words ?? '') === words)) continue;
+    kept.push(words ? { decor, words } : { decor });
+    if (kept.length === 4) break;
+  }
+  return kept;
+}
+
+export const rememberDecor = (pick: DecorPick): Change => (old) => ({ ...old, recentDecor: recentDecor([pick, ...old.recentDecor]) });
+
 /** ใช้ทั้งกับของในเครื่องและไฟล์สำรอง อันไหนเสียทิ้งเฉพาะอันนั้น */
 export function readLibrary(old: any, pets: string[]): Library {
   const mine: Mine[] = [];
@@ -174,9 +220,12 @@ export function readLibrary(old: any, pets: string[]): Library {
     ) as { [key: string]: T };
   return {
     mine,
+    recentDecor: recentDecor(old?.recentDecor),
     ratings: pick(old?.ratings, (r) => (Number.isInteger(r?.stars) && r.stars >= 1 && r.stars <= 5 ? { stars: r.stars, note: typeof r.note === 'string' ? r.note.slice(0, LONGEST_NOTE) : '' } : null)),
     uses: pick(old?.uses, (u) => (Number.isInteger(u?.count) && u.count > 0 && Number.isFinite(u.at) ? { count: u.count, at: u.at } : null)),
-    group: GROUPS.includes(old?.group) ? old.group : ALL,
+    more: old?.more === true,
+    dragged: old?.dragged === true,
+    told: typeof old?.told === 'string' ? old.told : '',
   };
 }
 
@@ -190,7 +239,7 @@ export function merge(have: Library, file: Library, names: string[]): Library {
   const uses = { ...have.uses };
   // ใช้ค่าที่มากกว่า ไม่บวกกัน เพราะไฟล์สำรองนับรอบเดิมไว้แล้ว
   for (const [key, use] of kept(file.uses)) uses[key] = { count: Math.max(use.count, uses[key]?.count ?? 0), at: Math.max(use.at, uses[key]?.at ?? 0) };
-  return { ...have, mine, uses, ratings: { ...Object.fromEntries(kept(file.ratings)), ...have.ratings } };
+  return { ...have, mine, uses, recentDecor: recentDecor([...have.recentDecor, ...file.recentDecor]), ratings: { ...Object.fromEntries(kept(file.ratings)), ...have.ratings } };
 }
 
 /** รูปสติกเกอร์ที่แบบของฉันใช้อยู่ */

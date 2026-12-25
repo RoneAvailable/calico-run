@@ -1,23 +1,27 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import app from '../app.json';
 import { packRuns, unpackExtras, unpackOwn, unpackRuns, unpackTrip, type Extras, type Own } from './backup';
 import { localInput } from './cardDetails';
 import { changeLibrary, loadCutouts, loadLibrary, saveCutout } from './cardStore';
+import { useBack } from './back';
+import { Button } from './Button';
 import { describe, device, forDevice } from './device';
 import { download } from './download';
-import { allRead, askReplies, formBody, newestLines, REPLIES, sendForm, withReplies } from './feedback';
+import { allRead, formBody, MOST_A_DAY, newestLines, REPLIES, sendForm, sentEnough } from './feedback';
+import { Header } from './Header';
 import { COLUMN } from './layout';
-import { isFirstTrip, type Trip } from './journey';
+import { isUnchosen, type Trip } from './journey';
 import { cutoutsOf, EMPTY, merge, MOST_MINE, type Library } from './library';
 import { clearLog, log, readLog, type Entry } from './log';
 import { MoodFace } from './MoodFace';
+import { Row } from './Row';
 import type { Stride } from './steps';
-import { changeFeedback, codeFor, forgetCode, freeRoom, holdRoom, loadFeedback, loadTreadmill, saveTreadmill, triedCode, type Feedback } from './store';
-import { EVERYONE, faceIn, keepPet, mood, ownPet, pet, PETS, READY, sound } from './pets';
+import { codeFor, forgetCode, freeRoom, holdRoom, loadTreadmill, saveTreadmill, triedCode, type Feedback } from './store';
+import { EVERYONE, faceIn, keepPet, mood, ownPet, pet, PETS, READY, sound, withoutFace } from './pets';
 import { TEMPLATES } from './templates';
-import { color, font } from './theme';
+import { color, radius, space, thai } from './theme';
 import type { Run } from './track';
 
 const when = (t: number) =>
@@ -31,6 +35,8 @@ const when = (t: number) =>
   });
 
 const line = (e: Entry) => `${when(e.t)} ${e.event}${e.detail ? ` · ${e.detail.slice(0, 200)}` : ''}`;
+
+const [version, stage] = app.expo.version.split('-'); // 0.2.0-beta ตัด -beta ออกเมื่อพร้อมใช้จริง คำว่า beta จะหายเอง
 
 const from = `${app.expo.version} · ${Platform.OS === 'web' ? describe(device) : `iOS ${Platform.Version}`}`;
 
@@ -52,12 +58,16 @@ type Restore = (fresh: Run[]) => Promise<number>;
 export type Post = { sending: boolean; note: string; sent: Feedback[] };
 export const NO_POST: Post = { sending: false, note: '', sent: [] };
 
-export function FeedbackScreen({ text, onText, post: { sending, note, sent }, onPost, onSent, runs, best, trip, onRestore, onBest, onTrip, onGuide }: {
+type Change = (change: (old: Feedback[]) => Feedback[]) => Promise<void>;
+
+export function FeedbackScreen({ text, onText, post: { sending, note, sent }, onPost, onSent, onLetters, onAsk, runs, best, trip, onRestore, onBest, onTrip, onGuide, taps }: {
   text: string;
   onText(text: string): void;
   post: Post;
   onPost: Dispatch<SetStateAction<Post>>;
   onSent(message: string): void;
+  onLetters: Change;
+  onAsk(): Promise<void>;
   runs: Run[];
   best: number;
   trip: Trip;
@@ -65,31 +75,49 @@ export function FeedbackScreen({ text, onText, post: { sending, note, sent }, on
   onBest(meters: number): void;
   onTrip(trip: Trip): Promise<void>;
   onGuide(): void;
+  taps: number;
 }) {
   const insets = useSafeAreaInsets();
+  const [page, setPage] = useState<'letters' | 'backup' | 'log' | null>(null);
+  useEffect(() => setPage(null), [taps]);
+  // เปิดหน้าย่อยแล้วแบบฟอร์มถูกถอดออก กลับมาต้องเจอแถวที่เพิ่งแตะอยู่ที่เดิม
+  const scroll = useRef<ScrollViewInstance>(null);
+  const left = useRef(0);
+  useLayoutEffect(() => {
+    if (!page) scroll.current?.scrollTo({ y: left.current, animated: false });
+  }, [page]);
   const [attach, setAttach] = useState(true);
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [open, setOpen] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [logNote, setLogNote] = useState('');
+  const [box, setBox] = useState(''); // ประโยคเดียวบอกว่าคำตอบที่เห็นใหม่แค่ไหน
   const busy = useRef(false);
+  const asking = useRef(false);
   const message = text.trim();
+  const fresh = sent.filter((f) => f.unread).length;
   const setNote = (note: string) => onPost((old) => ({ ...old, note }));
   const setSending = (sending: boolean) => onPost((old) => ({ ...old, sending }));
+
+  async function ask() {
+    if (!REPLIES || asking.current || !sent.some((f) => f.code)) return;
+    asking.current = true;
+    setBox(`${pet.name}กำลังไปดูคำตอบ…`);
+    try {
+      await onAsk();
+      setBox('คำตอบที่เพิ่งเขียนอาจช้าราว 5 นาที');
+    } catch (error) {
+      log('ดึงคำตอบไม่ได้', error);
+      setBox('ตอนนี้ดึงคำตอบใหม่ไม่ได้ ที่เห็นคือเท่าที่รู้ล่าสุด');
+    } finally {
+      asking.current = false;
+    }
+  }
 
   // อ่านไว้ก่อน เพราะ Safari ยอมให้แชร์เฉพาะตอนที่เพิ่งแตะปุ่ม จะรออ่านตอนกดส่งไม่ได้
   const refresh = () => readLog().then(setEntries);
   useEffect(() => {
     refresh();
-    loadFeedback().then((sent) => onPost((old) => ({ ...old, sent })), () => {});
+    ask();
     return () => setNote(''); // อ่านแล้ว กลับมาครั้งหน้าไม่ต้องขอบคุณซ้ำ
   }, []);
-
-  /** จอเปลี่ยนตามเสมอ ถึงที่เก็บเต็มจนเขียนลงเครื่องไม่ได้ */
-  function changeSent(change: (old: Feedback[]) => Feedback[]) {
-    onPost((old) => ({ ...old, sent: change(old.sent) }));
-    return changeFeedback(change);
-  }
 
   /** ออกจากเครื่องแล้ว ล้างช่องพิมพ์ก่อนเก็บสำเนา ที่เก็บเกือบเต็มจะได้มีที่ว่าง */
   async function keep(letter: Feedback, thanks: string) {
@@ -97,13 +125,17 @@ export function FeedbackScreen({ text, onText, post: { sending, note, sent }, on
     setNote(thanks);
     await forgetCode();
     // กดส่งซ้ำหลังเน็ตช้า รหัสเดียวกันเก็บใบเดียว
-    await changeSent((old) => [letter, ...old.filter(({ code }) => !code || code !== letter.code)]).catch(() =>
+    await onLetters((old) => [letter, ...old.filter(({ code }) => !code || code !== letter.code)]).catch(() =>
       setNote(`ส่งแล้ว แต่เก็บสำเนาไว้ในเครื่องไม่ได้ ${mood.cry}`),
     );
   }
 
   async function send() {
     if (!message || busy.current) return;
+    if (sentEnough(sent)) {
+      setNote(`ส่งครบ ${MOST_A_DAY} ข้อความในหนึ่งวันแล้ว พรุ่งนี้ค่อยส่งใหม่นะ${sound} ข้อความนี้ยังอยู่ครบ`);
+      return;
+    }
     busy.current = true;
     setSending(true);
     setNote('');
@@ -112,7 +144,7 @@ export function FeedbackScreen({ text, onText, post: { sending, note, sent }, on
       const lines = attach ? newestLines((await readLog()).map(line)) : '';
       await sendForm(formBody({ text: message, lines, from, code }));
       log('ส่งความคิดเห็นแล้ว');
-      await keep({ t: Date.now(), text: message, code }, `ส่งแล้ว ขอบคุณนะ${sound} ${mood.love}${REPLIES && ' ถ้ามีคำตอบ จะขึ้นในประวัติความคิดเห็นข้างล่างนี้'}`);
+      await keep({ t: Date.now(), text: message, code }, `ส่งแล้ว ขอบคุณนะ${sound} ${mood.love}${REPLIES && ' ถ้ามีคำตอบ จะขึ้นในข้อความที่ส่งไปแล้ว'}`);
     } catch (error) {
       log('ส่งความคิดเห็นไม่ได้', error);
       setNote(`ยังส่งไม่ได้ ${mood.cry} เน็ตอาจหลุดหรือช้ามาก ข้อความยังอยู่ครบ กดส่งอีกครั้งได้เลย`);
@@ -135,7 +167,7 @@ export function FeedbackScreen({ text, onText, post: { sending, note, sent }, on
         await navigator.share({ text: full });
       } else {
         await copy(full);
-        setNote('เครื่องนี้เปิดแผ่นแชร์ไม่ได้ เลยคัดลอกไว้ให้แล้ว เอาไปวางใน LINE ได้เลย 🐾');
+        setNote('เครื่องนี้เปิดแผ่นแชร์ไม่ได้ เลยคัดลอกไว้ให้แล้ว เอาไปวางใน LINE ได้เลย');
         return;
       }
     } catch (error) {
@@ -148,21 +180,34 @@ export function FeedbackScreen({ text, onText, post: { sending, note, sent }, on
     await keep({ t: Date.now(), text: message, ...(code && { code, shared: true }) }, `ส่งแล้ว ขอบคุณนะ${sound} ${mood.love}`);
   }
 
+  const back = () => setPage(null);
+  if (page === 'letters') return <Letters sent={sent} box={box} onChange={onLetters} onBack={back} />;
+  if (page === 'backup') return <Backup runs={runs} best={best} trip={trip} onRestore={onRestore} onBest={onBest} onTrip={onTrip} onBack={back} />;
+  if (page === 'log') {
+    const clear = () => {
+      clearLog();
+      refresh();
+    };
+    return <Log entries={entries} onClear={clear} onBack={back} />;
+  }
+
   return (
     <ScrollView
+      ref={scroll}
+      onScroll={(e) => void (left.current = e.nativeEvent.contentOffset.y)}
+      scrollEventThrottle={16}
       style={[styles.page, { paddingLeft: insets.left, paddingRight: insets.right }]}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
-      <Text style={styles.title} accessibilityRole="header">
-        บอก{pet.name}หน่อย {mood.hi}
-      </Text>
-      <Text style={styles.body}>เจออะไรแปลก หรืออยากได้อะไรเพิ่ม กระซิบมาเลย {mood.face}</Text>
-      <View style={styles.guide}>
-        <Text style={styles.small}>ใช้ตรงไหนไม่เป็น ลองเปิด</Text>
-        <Small label="คู่มือ" emoji="📖" onPress={onGuide} />
+      <View style={styles.head}>
+        <Text style={thai.title} accessibilityRole="header">
+          บอก{pet.name}หน่อย
+        </Text>
+        <Button rank="link" label="คู่มือ" onPress={onGuide} />
       </View>
+      <Text style={thai.body}>เจออะไรแปลก หรืออยากได้อะไรเพิ่ม กระซิบมาเลย{sound}</Text>
       <TextInput
         value={text}
         onChangeText={(value) => {
@@ -185,185 +230,173 @@ export function FeedbackScreen({ text, onText, post: { sending, note, sent }, on
         accessibilityLabel="แนบบันทึกการทำงานไปด้วย"
         style={({ pressed }) => [styles.attach, pressed && styles.dim]}
       >
-        <View style={styles.flex}>
-          <Text style={styles.strong}>แนบบันทึกการทำงานไปด้วย 📎</Text>
-          <Text style={styles.small}>มีแค่เหตุการณ์ในแอป ไม่มีตำแหน่งและรูป</Text>
-        </View>
+        <Text style={[thai.label, styles.flex]}>แนบบันทึกการทำงานไปด้วย</Text>
         <View style={[styles.track, attach && styles.trackOn]}>
           <View style={styles.thumb} />
         </View>
       </Pressable>
-      <Pressable
-        onPress={send}
-        disabled={!message || sending}
-        accessibilityRole="button"
-        accessibilityLabel={sending ? 'กำลังส่ง' : 'ส่งความคิดเห็น'}
-        style={({ pressed }) => [styles.send, (pressed || !message || sending) && styles.dim]}
-      >
-        <Text style={styles.sendText}>{sending ? 'กำลังส่ง…' : 'ส่งความคิดเห็น 💌'}</Text>
-      </Pressable>
-      <Text style={[styles.small, styles.told]}>ส่งถึงคนทำแอปผ่าน Google Form มีข้อความนี้ รุ่นแอป {attach ? 'ชนิดเครื่อง และบันทึกการทำงาน' : 'และชนิดเครื่อง'}</Text>
-      <Small label="ส่งทาง LINE หรือแอปอื่น" onPress={share} disabled={!message || sending} />
-      {note !== '' && (
-        <View style={[styles.said, styles.middle]}>
-          <MoodFace face={faceIn(note)} style={styles.face} />
-          <Text style={styles.note} accessibilityLiveRegion="polite">
-            {note}
-          </Text>
-        </View>
-      )}
+      <Button label={sending ? 'กำลังส่ง' : 'ส่งความคิดเห็น'} emoji={sending ? undefined : '💌'} disabled={!message || sending} onPress={send} />
+      <Said note={note} />
+      <Text style={[thai.fine, styles.told]}>
+        ส่งถึงคนทำแอปผ่าน Google Form มีข้อความนี้ รุ่นแอป {attach ? 'ชนิดเครื่อง และบันทึกการทำงานซึ่งไม่มีตำแหน่งและรูป' : 'และชนิดเครื่อง'}
+      </Text>
+      <Button rank="link" label="ส่งทาง LINE หรือแอปอื่น" style={styles.left} onPress={share} disabled={!message || sending} />
 
-      <Letters sent={sent} onChange={changeSent} />
-
-      {Platform.OS === 'web' && <Backup runs={runs} best={best} trip={trip} onRestore={onRestore} onBest={onBest} onTrip={onTrip} />}
-
-      <Pressable
-        onPress={() => {
-          if (!open) refresh();
-          setOpen(!open);
-          setAsking(false);
-          setLogNote('');
-        }}
-        accessibilityRole="button"
-        aria-expanded={open}
-        style={({ pressed }) => [styles.section, pressed && styles.dim]}
-      >
-        <Text style={[styles.heading, styles.flex]}>บันทึกการทำงาน 📒</Text>
-        <Text style={styles.small}>{open ? 'ซ่อน' : 'ดู'}</Text>
-      </Pressable>
-      {open && (
-        <View>
-          {asking ? (
-            <View style={styles.actions}>
-              <Text style={[styles.strong, styles.flex]}>ล้างบันทึกทั้งหมดไหม{sound}</Text>
-              <Small label="เก็บไว้" onPress={() => setAsking(false)} />
-              <Small
-                label="ล้างเลย"
-                dark
-                onPress={() => {
-                  clearLog();
-                  refresh();
-                  setAsking(false);
-                  setLogNote('');
-                }}
-              />
-            </View>
-          ) : entries.length > 0 ? (
-            <View style={styles.actions}>
-              <Small
-                label="คัดลอก"
-                onPress={() =>
-                  copy(entries.map(line).join('\n')).then(
-                    () => setLogNote('คัดลอกแล้ว 🐾'),
-                    () => setLogNote('คัดลอกไม่ได้ ลองอีกครั้งนะ'),
-                  )
-                }
-              />
-              <Small label="ล้างบันทึก" onPress={() => setAsking(true)} />
-              <Text style={styles.small} accessibilityLiveRegion="polite">
-                {logNote}
-              </Text>
-            </View>
-          ) : (
-            <Text style={styles.small}>ยังไม่มีบันทึก {pet.name}นอนอยู่ 😴</Text>
-          )}
-          {[...entries].reverse().map((e, i) => (
-            <View key={entries.length - i} style={styles.item}>
-              <Text style={styles.small}>{when(e.t)}</Text>
-              <Text style={styles.strong}>{e.event}</Text>
-              {e.detail !== '' && <Text style={styles.small}>{e.detail}</Text>}
-            </View>
-          ))}
-        </View>
-      )}
+      <View style={styles.rows}>
+        <Row
+          label="ข้อความที่ส่งไปแล้ว"
+          onPress={() => {
+            ask();
+            setPage('letters');
+          }}
+        >
+          {fresh > 0 && <New label={`คำตอบใหม่ ${fresh}`} />}
+        </Row>
+        {Platform.OS === 'web' && <Row label="สำรองและกู้รอบวิ่ง" onPress={() => setPage('backup')} />}
+        <Row
+          label="บันทึกการทำงาน"
+          onPress={() => {
+            refresh();
+            setPage('log');
+          }}
+        />
+      </View>
+      <Text style={thai.fine}>
+        {stage ?? 'รุ่น'} {version}
+      </Text>
     </ScrollView>
   );
 }
 
-/** ข้อความที่เคยส่งกับคำตอบ ถามหาคำตอบเมื่อเข้าแท็บนี้และเมื่อกางดู */
-function Letters({ sent, onChange }: { sent: Feedback[]; onChange(change: (old: Feedback[]) => Feedback[]): Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const [box, setBox] = useState(''); // ประโยคเดียวบอกว่าคำตอบที่เห็นใหม่แค่ไหน
-  const busy = useRef(false);
-  const fresh = sent.filter((f) => f.unread).length;
-  const badge = fresh > 0 && !open;
-
-  async function ask() {
-    if (!REPLIES || busy.current) return;
-    busy.current = true;
-    try {
-      if (!(await loadFeedback()).some((f) => f.code)) return;
-      setBox(`${pet.name}กำลังไปดูคำตอบ…`);
-      const replies = await askReplies();
-      setBox('คำตอบที่เพิ่งเขียนอาจช้าราว 5 นาที');
-      await onChange((old) => withReplies(old, replies)).catch((error) => log('เก็บคำตอบไม่ได้', error));
-    } catch (error) {
-      log('ดึงคำตอบไม่ได้', error);
-      setBox('ตอนนี้ดึงคำตอบใหม่ไม่ได้ ที่เห็นคือเท่าที่รู้ล่าสุด');
-    } finally {
-      busy.current = false;
-    }
-  }
-  useEffect(() => {
-    ask();
-  }, []);
-
-  useEffect(() => {
-    // จดลงเครื่องว่าเห็นแล้ว แต่ป้าย "ใหม่" บนจอค้างไว้จนกว่าจะพับ จะได้หาเจอว่าใบไหน
-    if (open && fresh) changeFeedback(allRead).catch(() => {});
-  }, [open, sent]);
-
+/** หน้าที่เปิดจากแถวข้างล่างของแท็บ */
+function Page({ title, onBack, children }: { title: string; onBack(): void; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  useBack(onBack);
   return (
-    <View>
-      <Pressable
-        onPress={() => {
-          if (open) onChange(allRead).catch(() => {});
-          else ask();
-          setOpen(!open);
-        }}
-        accessibilityRole="button"
-        aria-expanded={open}
-        style={({ pressed }) => [styles.section, pressed && styles.dim]}
-      >
-        {/* จอ 320 ใส่ทั้งอีโมจิกับป้ายแล้วตกบรรทัด */}
-        <Text style={[styles.heading, styles.flex]}>ประวัติความคิดเห็น{badge ? '' : ' 💌'}</Text>
-        {badge ? <Text style={styles.fresh}>คำตอบใหม่ {fresh}</Text> : <Text style={styles.small}>{open ? 'ซ่อน' : 'ดู'}</Text>}
-      </Pressable>
-      {open && (
-        <View>
-          {box !== '' && (
-            <Text style={styles.small} accessibilityLiveRegion="polite">
-              {box}
-            </Text>
-          )}
-          {!sent.length && <Text style={styles.small}>ยังไม่เคยส่งอะไรมา {pet.name}รออ่านอยู่นะ</Text>}
-          {sent.map((f, i) => (
-            <View key={sent.length - i} style={styles.item}>
-              <Text style={styles.small}>{when(f.t)}</Text>
-              <Text style={styles.body}>{f.text}</Text>
-              {f.reply ? (
-                <View style={styles.reply}>
-                  <View style={styles.replyHead}>
-                    <Text style={styles.strong}>คำตอบจากคนทำแอป</Text>
-                    {f.unread && <Text style={styles.fresh}>ใหม่</Text>}
-                  </View>
-                  <Text style={styles.body}>{f.reply}</Text>
-                </View>
-              ) : (
-                REPLIES !== '' && <Text style={styles.state}>{stateOf(f)}</Text>
-              )}
-            </View>
-          ))}
-        </View>
-      )}
+    <ScrollView style={[styles.page, { paddingLeft: insets.left, paddingRight: insets.right }]} contentContainerStyle={[styles.content, { paddingTop: insets.top + 4 }]}>
+      <Header title={title} onBack={onBack} />
+      {children}
+    </ScrollView>
+  );
+}
+
+/** ผลของสิ่งที่เพิ่งกด น้องทำหน้าตามข้อความ */
+function Said({ note }: { note: string }) {
+  return (
+    note !== '' && (
+      <View style={styles.said}>
+        <MoodFace face={faceIn(note)} style={styles.face} />
+        <Text style={[thai.label, styles.shrink]} accessibilityLiveRegion="polite">
+          {withoutFace(note)}
+        </Text>
+      </View>
+    )
+  );
+}
+
+function New({ label }: { label: string }) {
+  return (
+    <View style={styles.new}>
+      <View style={styles.dot} />
+      <Text style={[thai.fine, { color: color.soot }]}>{label}</Text>
     </View>
   );
 }
 
+function Log({ entries, onClear, onBack }: { entries: Entry[]; onClear(): void; onBack(): void }) {
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState('');
+  return (
+    <Page title="บันทึกการทำงาน" onBack={onBack}>
+      {asking ? (
+        <View style={styles.actions}>
+          <Text style={[thai.label, styles.flex]}>ล้างบันทึกทั้งหมดไหม{sound}</Text>
+          <Button rank="link" label="เก็บไว้" onPress={() => setAsking(false)} />
+          <Button
+            rank="link"
+            label="ล้างเลย"
+            onPress={() => {
+              onClear();
+              setAsking(false);
+              setNote('');
+            }}
+          />
+        </View>
+      ) : entries.length > 0 ? (
+        <View style={styles.actions}>
+          <Button
+            rank="link"
+            label="คัดลอก"
+            onPress={() =>
+              copy(entries.map(line).join('\n')).then(
+                () => setNote('คัดลอกแล้ว'),
+                () => setNote('คัดลอกไม่ได้ ลองอีกครั้งนะ'),
+              )
+            }
+          />
+          <Button rank="link" label="ล้างบันทึก" onPress={() => setAsking(true)} />
+          <Text style={thai.fine} accessibilityLiveRegion="polite">
+            {note}
+          </Text>
+        </View>
+      ) : (
+        <Text style={thai.body}>ยังไม่มีบันทึก {pet.name}นอนอยู่</Text>
+      )}
+      {[...entries].reverse().map((e, i) => (
+        <View key={entries.length - i} style={styles.item}>
+          <Text style={thai.fine}>{when(e.t)}</Text>
+          <Text style={thai.label}>{e.event}</Text>
+          {e.detail !== '' && <Text style={thai.fine}>{e.detail}</Text>}
+        </View>
+      ))}
+    </Page>
+  );
+}
+
+/** ข้อความที่เคยส่งกับคำตอบ */
+function Letters({ sent, box, onChange, onBack }: { sent: Feedback[]; box: string; onChange: Change; onBack(): void }) {
+  const [fresh, setFresh] = useState<string[]>([]);
+  useEffect(() => {
+    // เห็นแล้วจุดที่แท็บต้องหาย แต่คำว่า "ใหม่" ค้างไว้จนออกจากหน้านี้ จะได้หาเจอว่าใบไหน
+    const codes = sent.flatMap((f) => (f.unread && f.code ? [f.code] : []));
+    if (!codes.length) return;
+    setFresh((old) => [...old, ...codes]);
+    onChange(allRead).catch(() => {});
+  }, [sent]);
+
+  return (
+    <Page title="ข้อความที่ส่งไปแล้ว" onBack={onBack}>
+      {box !== '' && (
+        <Text style={thai.fine} accessibilityLiveRegion="polite">
+          {box}
+        </Text>
+      )}
+      {!sent.length && <Text style={thai.body}>ยังไม่เคยส่งอะไรมา {pet.name}รออ่านอยู่นะ</Text>}
+      {sent.map((f, i) => (
+        <View key={sent.length - i} style={styles.item}>
+          <Text style={thai.fine}>{when(f.t)}</Text>
+          <Text style={thai.body}>{f.text}</Text>
+          {f.reply ? (
+            <View style={styles.reply}>
+              <View style={styles.replyHead}>
+                <Text style={thai.label}>คำตอบจากคนทำแอป</Text>
+                {fresh.includes(f.code ?? '') && <New label="ใหม่" />}
+              </View>
+              <Text style={thai.body}>{f.reply}</Text>
+            </View>
+          ) : (
+            REPLIES !== '' && <Text style={thai.fine}>{stateOf(f)}</Text>
+          )}
+        </View>
+      ))}
+    </Page>
+  );
+}
+
 function stateOf({ code, reply, shared, lost }: Feedback) {
-  if (reply !== undefined) return `คนทำแอปได้รับแล้ว ยังไม่มีคำตอบ ${mood.rest}`;
+  if (reply !== undefined) return 'คนทำแอปได้รับแล้ว ยังไม่มีคำตอบ';
   if (!code || shared) return 'ส่งทางแอปอื่น คำตอบจึงไม่ขึ้นที่นี่';
-  return lost ? `ยังไม่เห็นในกล่องของคนทำแอป ${mood.cry} อาจไปไม่ถึง คัดลอกข้อความนี้ไปส่งใหม่ได้เลย` : 'ส่งแล้ว ยังไม่เห็นในกล่องของคนทำแอป รอสักครู่';
+  return lost ? 'ยังไม่เห็นในกล่องของคนทำแอป อาจไปไม่ถึง คัดลอกข้อความนี้ไปส่งใหม่ได้เลย' : 'ส่งแล้ว ยังไม่เห็นในกล่องของคนทำแอป รอสักครู่';
 }
 
 const PET_IDS = READY.map((p) => p.id);
@@ -377,7 +410,8 @@ async function restoreExtras(file: Extras, have: Extras) {
   const left = file.library.mine.filter(({ id }) => !next.mine.some((m) => m.id === id)).length;
   const facts = ({ ratings, uses }: Library) => JSON.stringify([ratings, uses].map((all) => Object.entries(all).sort()));
   const more = cutouts.length > 0 || facts(next) !== facts(have.library);
-  if (added || more) {
+  const recent = next.recentDecor.length > have.library.recentDecor.length;
+  if (added || more || recent) {
     try {
       await holdRoom(); // ต้องเหลือที่ให้รอบวิ่งถัดไปเสมอ
       await changeLibrary((old) => merge(old, file.library, NAMES), PET_IDS);
@@ -391,7 +425,7 @@ async function restoreExtras(file: Extras, have: Extras) {
     }
   }
   return [
-    added ? ` · แบบของฉันกลับมา ${added} แบบ` : more ? ' · ดาว โน้ต และรูปสติกเกอร์กลับมาแล้ว' : '',
+    added ? ` · แบบของฉันกลับมา ${added} แบบ` : more ? ' · ดาว โน้ต และรูปสติกเกอร์กลับมาแล้ว' : recent ? ' · ของแต่งล่าสุดกลับมาแล้ว' : '',
     left ? ` · อีก ${left} แบบยังไม่เข้า เพราะแบบของฉันครบ ${MOST_MINE} แบบแล้ว` : '',
   ].join('');
 }
@@ -414,7 +448,7 @@ async function restoreOwn({ step, walk, pet: id }: Own) {
 }
 
 /** รอบวิ่งมีอยู่ในเครื่องนี้ที่เดียว ไฟล์สำรองคือทางเดียวที่จะได้คืนถ้าแอปถูกลบ */
-function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; best: number; trip: Trip; onRestore: Restore; onBest(meters: number): void; onTrip(trip: Trip): Promise<void> }) {
+function Backup({ runs, best, trip, onRestore, onBest, onTrip, onBack }: { runs: Run[]; best: number; trip: Trip; onRestore: Restore; onBest(meters: number): void; onTrip(trip: Trip): Promise<void>; onBack(): void }) {
   const [note, setNote] = useState('');
   const picker = useRef<HTMLInputElement>(null);
   // อ่านไว้ก่อนแตะ Safari ยอมให้แชร์เฉพาะตอนที่เพิ่งแตะ · null คือยังอ่านไม่เสร็จ
@@ -468,20 +502,17 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
     onBest(own.best ?? 0);
     const more = (await restoreExtras(unpackExtras(text, PET_IDS), extras!)) + (await restoreOwn(own));
     read();
-    // เลือกเส้นไว้ในเครื่องนี้แล้วไม่ไปเปลี่ยนให้
+    // เลือกทริปไว้ในเครื่องนี้แล้วไม่ไปเปลี่ยนให้
     const saved = unpackTrip(text);
-    if (saved && isFirstTrip(trip)) await onTrip(saved);
-    if (!fresh.length) setNote(`ไฟล์นี้ไม่มีรอบใหม่ให้กู้ รอบในเครื่องอยู่ครบเหมือนเดิม ${mood.face}${more}`);
+    if (saved && isUnchosen(trip)) await onTrip(saved);
+    if (!fresh.length) setNote(`ไฟล์นี้ไม่มีรอบใหม่ให้กู้ รอบในเครื่องอยู่ครบเหมือนเดิม${more}`);
     else if (count === fresh.length) setNote(`กู้กลับมาแล้ว ${count} รอบ${sound} ${mood.love}${more}`);
     else setNote(`${mood.cry} ที่เก็บในเครื่องเต็ม กู้ได้ ${count} จาก ${fresh.length} รอบ ไฟล์สำรองยังใช้ได้ เก็บไว้ก่อนนะ${more}`);
   }
 
   return (
-    <View style={styles.backup}>
-      <Text style={styles.heading} accessibilityRole="header">
-        กันรอบวิ่งหาย 🛟
-      </Text>
-      <Text style={styles.small}>
+    <Page title="สำรองและกู้รอบวิ่ง" onBack={onBack}>
+      <Text style={thai.body}>
         {forDevice({
           ios: 'ลบไอคอนแอปจากหน้าจอโฮม',
           iosChrome: 'ลบไอคอนแอปจากหน้าจอโฮม หรือลบข้อมูลการท่องเว็บใน Chrome ',
@@ -489,11 +520,8 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
         })}
         แล้วรอบวิ่งจะหายหมด สำรองเป็นไฟล์ไว้ ถึงหายก็กู้กลับมาได้{sound}
       </Text>
-      <Text style={styles.small}>ในไฟล์มีเส้นทางที่วิ่ง เส้นทางรถไฟกับน้องที่เลือก ก้าวบนลู่ แบบของฉันพร้อมรูปสติกเกอร์ ดาว และโน้ต ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปถ่ายและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
-      <View style={[styles.actions, styles.backupActions]}>
-        <Small label="สำรองรอบวิ่ง" emoji="📦" onPress={backup} disabled={!extras || !(runs.length || mine)} />
-        <Small label="กู้รอบวิ่ง" emoji="🛟" onPress={() => picker.current?.click()} disabled={!extras} />
-      </View>
+      <Button label="สำรองรอบวิ่ง" emoji="📦" style={styles.first} onPress={backup} disabled={!extras || !(runs.length || mine)} />
+      <Button rank="secondary" label="กู้รอบวิ่ง" style={styles.next} onPress={() => picker.current?.click()} disabled={!extras} />
       <input
         ref={picker}
         type="file"
@@ -507,106 +535,44 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
           if (file) restore(file);
         }}
       />
-      {note !== '' && (
-        <View style={styles.said}>
-          <MoodFace face={faceIn(note)} style={styles.face} />
-          <Text style={[styles.strong, styles.shrink]} accessibilityLiveRegion="polite">
-            {note}
-          </Text>
-        </View>
-      )}
-    </View>
-  );
-}
-
-function Small({ label, emoji, onPress, dark = false, disabled = false }: {
-  label: string;
-  emoji?: string;
-  onPress(): void;
-  dark?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.smallButton, dark && styles.darkButton, (pressed || disabled) && styles.dim]}
-    >
-      <Text style={[styles.strong, dark && styles.darkText]}>{emoji ? `${label} ${emoji}` : label}</Text>
-    </Pressable>
+      <Said note={note} />
+      <Text style={[thai.fine, styles.told]}>ในไฟล์มีเส้นทางที่วิ่ง ทริปรถด่วนกับน้องที่เลือก ก้าวบนลู่ แบบของฉันพร้อมรูปสติกเกอร์ ดาว และโน้ต ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปถ่ายและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
-  content: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 24 },
+  content: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: space.edge, paddingBottom: space.edge },
   flex: { flex: 1 },
-  title: { fontFamily: font.textBold, fontSize: 28, lineHeight: 44, color: color.soot },
-  body: { fontFamily: font.text, fontSize: 16, lineHeight: 26, color: color.soot },
-  small: { fontFamily: font.text, fontSize: 14, lineHeight: 22, color: color.ash },
-  strong: { fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
-  // ตัวหนังสือในช่องพิมพ์เล็กกว่า 16 แล้ว Safari จะซูมหน้าเอง
+  shrink: { flexShrink: 1 },
+  left: { alignSelf: 'flex-start' },
+  dim: { opacity: 0.5 },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   input: {
-    minHeight: 150,
-    marginTop: 12,
-    padding: 16,
-    borderWidth: 2,
-    borderColor: color.line,
-    borderRadius: 20,
+    ...thai.body, // เล็กกว่า 16 แล้ว Safari จะซูมหน้าเอง
+    minHeight: 112,
+    marginTop: space.control,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: color.ash,
+    borderRadius: radius.box,
     textAlignVertical: 'top',
-    fontFamily: font.text,
-    fontSize: 17,
-    lineHeight: 26,
-    color: color.soot,
   },
-  guide: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-  attach: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, marginTop: 12 },
-  track: { width: 52, height: 32, borderRadius: 16, padding: 3, backgroundColor: color.line, alignItems: 'flex-start' },
+  attach: { flexDirection: 'row', alignItems: 'center', gap: space.control, minHeight: 56, marginVertical: space.inside },
+  track: { width: 52, height: 32, borderRadius: 16, padding: 3, backgroundColor: color.ash, alignItems: 'flex-start' },
   trackOn: { backgroundColor: color.soot, alignItems: 'flex-end' },
   thumb: { width: 26, height: 26, borderRadius: 13, backgroundColor: color.fur },
-  send: {
-    minHeight: 60,
-    marginTop: 12,
-    borderRadius: 20,
-    backgroundColor: color.ginger,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  told: { marginVertical: 8 },
-  sendText: { fontFamily: font.textBold, fontSize: 22, lineHeight: 34, color: color.soot },
-  dim: { opacity: 0.5 },
-  said: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  middle: { marginTop: 8, justifyContent: 'center' },
+  told: { marginTop: space.control },
+  rows: { marginVertical: space.control, borderTopWidth: 1, borderTopColor: color.line },
+  first: { marginTop: space.control },
+  next: { marginTop: space.inside },
+  said: { flexDirection: 'row', alignItems: 'center', gap: space.inside, marginTop: space.control },
   face: { width: 72, height: 72 },
-  shrink: { flexShrink: 1 },
-  note: { flexShrink: 1, textAlign: 'center', fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
-  section: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 56,
-    marginTop: 24,
-    borderTopWidth: 1,
-    borderTopColor: color.line,
-  },
-  heading: { fontFamily: font.textBold, fontSize: 20, lineHeight: 32, color: color.soot },
-  backup: { gap: 4, marginTop: 24, paddingTop: 12, borderTopWidth: 1, borderTopColor: color.line },
-  backupActions: { marginTop: 4 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 },
-  smallButton: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    backgroundColor: color.padSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  darkButton: { backgroundColor: color.soot },
-  darkText: { color: color.fur },
-  fresh: { paddingHorizontal: 10, borderRadius: 12, overflow: 'hidden', backgroundColor: color.ginger, fontFamily: font.textBold, fontSize: 14, lineHeight: 26, color: color.soot },
-  state: { fontFamily: font.textMed, fontSize: 14, lineHeight: 22, color: color.ash },
-  reply: { marginTop: 6, padding: 12, borderRadius: 14, backgroundColor: color.padSoft },
-  replyHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  item: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: color.line },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.edge },
+  new: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: color.soot, backgroundColor: color.ginger }, // จุดเดียวกับที่แท็บ
+  reply: { marginTop: space.inside, paddingLeft: space.edge },
+  replyHead: { flexDirection: 'row', alignItems: 'center', gap: space.inside },
+  item: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line },
 });

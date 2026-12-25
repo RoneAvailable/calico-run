@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test, type TestContext } from 'node:test';
-import { allRead, askReplies, formBody, newCode, newestLines, readReplies, REPLIES, sendForm, withReplies } from './feedback.ts';
+import { allRead, askReplies, formBody, MOST_A_DAY, newCode, newestLines, readReplies, REPLIES, sendForm, sentEnough, withReplies } from './feedback.ts';
 
 const HEAD = '"รหัสข้อความ","คำตอบจากเรา"\r\n';
 const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSdWUf_hpN7s-uGwsDmPkh7biRc7Af6eYoZxa8F-58MgmQpUpA/formResponse';
@@ -98,6 +98,15 @@ test('รหัสเดียวกันสองแถว ได้คำต�
 
 test('หน้าเว็บหรือไฟล์ว่าง ไม่ถูกอ่านเป็นกล่องว่าง', () => {
   for (const text of ['', '\r\n', '<!DOCTYPE html><html lang="th">,"x"</html>', 'aaa,ตอบแล้ว', '{"a":1}']) assert.throws(() => readReplies(text), text);
+});
+
+test('ส่งได้วันละสิบข้อความ ครบ 24 ชั่วโมงแล้วส่งได้อีก ใบที่ส่งทาง LINE ไม่นับ', () => {
+  const now = Date.parse('2026-12-25T18:00'), hour = 3_600_000;
+  const sent = (n: number, ago: number, more = {}) => Array.from({ length: n }, (_, i) => ({ t: now - ago, text: 'ก', code: `c${i}`, ...more }));
+  assert.equal(sentEnough(sent(MOST_A_DAY - 1, hour), now), false);
+  assert.equal(sentEnough(sent(MOST_A_DAY, hour), now), true);
+  assert.equal(sentEnough(sent(MOST_A_DAY, 24 * hour), now), false);
+  assert.equal(sentEnough([...sent(MOST_A_DAY - 1, hour), ...sent(5, hour, { shared: true }), { t: now, text: 'ก่อนมีแบบฟอร์ม' }], now), false);
 });
 
 test('สถานะของข้อความ: ตอบแล้ว ได้รับแล้ว ยังไม่เห็น ไม่มีรหัส', () => {

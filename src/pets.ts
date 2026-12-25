@@ -6,12 +6,13 @@ import type { Face } from './stickers';
 type Palette = {
   main: string; // ปุ่มหลัก ต้องอ่านตัวหนังสือสีเข้มบนสีนี้ออก
   patch: [string, string]; // รอยเปรอะสองสี
+  deep?: string; // patch สีที่สองที่เข้มพอให้อ่านตัวหนังสือขาวออก ไม่ใส่คือสีเดิมอ่านออกอยู่แล้ว
   pad: string;
   padSoft: string;
   eye: string;
 };
 
-type Mood = Record<'hi' | 'love' | 'rest' | 'shock' | 'cry' | 'laugh' | 'nose' | 'body' | 'face', string>;
+type Mood = Record<'love' | 'rest' | 'shock' | 'cry' | 'laugh' | 'face', string>;
 
 export type Pet = {
   id: string;
@@ -51,7 +52,7 @@ export const PETS: Pet[] = [
     trait: 'ตาฟ้า หน้าเบื่อโลก',
     face: require('../assets/pets/snow.png'),
     paws: ['#FFFAF0', '#FFFAF0'],
-    palette: { main: '#9CCBF0', patch: ['#F3CB9A', '#5E9BD6'], pad: '#CFE4F5', padSoft: '#F1F7FC', eye: '#FBE3C4' },
+    palette: { main: '#9CCBF0', patch: ['#F3CB9A', '#5E9BD6'], deep: '#4877A5', pad: '#CFE4F5', padSoft: '#F1F7FC', eye: '#FBE3C4' },
   },
   {
     id: 'blackbean',
@@ -96,7 +97,7 @@ export const PETS: Pet[] = [
     trait: 'ส้มลายเสือทั้งตัว',
     face: require('../assets/pets/salmon.png'),
     paws: ['#F2AC66', '#F2AC66'],
-    palette: { main: '#FFA48C', patch: ['#F2AC66', '#CF7B33'], pad: '#FFD3C6', padSoft: '#FFF3EF', eye: '#E4DE86' },
+    palette: { main: '#FFA48C', patch: ['#F2AC66', '#CF7B33'], deep: '#A66229', pad: '#FFD3C6', padSoft: '#FFF3EF', eye: '#E4DE86' },
   },
   {
     id: 'fully',
@@ -105,7 +106,7 @@ export const PETS: Pet[] = [
     trait: 'พี่ฟู ส้มทอง หน้าดุใจดี',
     face: require('../assets/pets/fully.png'),
     paws: ['#FFFFFF', '#FFFFFF'],
-    palette: { main: '#F2C14E', patch: ['#EBA559', '#B9702C'], pad: '#F9E0A6', padSoft: '#FFF9EA', eye: '#EEF0B8' },
+    palette: { main: '#F2C14E', patch: ['#EBA559', '#B9702C'], deep: '#A56427', pad: '#F9E0A6', padSoft: '#FFF9EA', eye: '#EEF0B8' },
   },
   {
     id: 'kathi',
@@ -123,7 +124,7 @@ export const PETS: Pet[] = [
     trait: 'ขาวหูส้ม แก้มชมพู',
     face: require('../assets/pets/chompoo.png'),
     paws: ['#FFFDF8', '#FFFDF8'],
-    palette: { main: '#F7A1B8', patch: ['#F0B27A', '#F27F9F'], pad: '#FBD0DC', padSoft: '#FEF2F5', eye: '#CDE5F4' },
+    palette: { main: '#F7A1B8', patch: ['#F0B27A', '#F27F9F'], deep: '#AC5A71', pad: '#FBD0DC', padSoft: '#FEF2F5', eye: '#CDE5F4' },
   },
   {
     id: 'pongpaeng',
@@ -197,9 +198,15 @@ export async function choosePet(id: string) {
 export const sound = pet.kind === 'dog' ? 'โฮ่ง' : 'เมี้ยว';
 export const mood: Mood =
   pet.kind === 'dog'
-    ? { hi: '🐶', love: '🦴', rest: '💤', shock: '😱', cry: '🥺', laugh: '😆', nose: '🐕', body: '🐕', face: '🐶' }
-    : { hi: '😺', love: '😻', rest: '😽', shock: '🙀', cry: '😿', laugh: '😹', nose: '🐾', body: '🐈', face: '🐱' };
+    ? { love: '🦴', rest: '💤', shock: '😱', cry: '🥺', laugh: '😆', face: '🐶' }
+    : { love: '😻', rest: '😽', shock: '🙀', cry: '😿', laugh: '😹', face: '🐱' };
 
 /** สีหน้าตามอีโมจิในข้อความ หน้าน้องกับข้อความจึงพูดเรื่องเดียวกันเสมอ */
 export const faceIn = (text: string): Face | undefined =>
   text.includes(mood.shock) ? 'shocked' : text.includes(mood.cry) ? 'sad' : text.includes(mood.love) ? 'love' : undefined;
+
+const FACES = [mood.shock, mood.cry, mood.love].join('|');
+const MARKS = new RegExp(`^(${FACES}) ?| ?(${FACES})`, 'gmu'); // ต้นบรรทัดเอาช่องว่างข้างหลังออกด้วย บรรทัดจะได้ไม่เยื้อง
+
+/** ข้อความที่ขึ้นข้างหน้าน้อง ภาพทำสีหน้าให้แล้ว ไม่ต้องมีอีโมจิซ้ำ */
+export const withoutFace = (text: string) => text.replace(MARKS, '');

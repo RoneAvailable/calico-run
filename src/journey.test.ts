@@ -1,17 +1,17 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arrivedBy, FIRST_TRIP, isFirstTrip, isTrip, kmLeft, notAhead, progress, reached, STATIONS, tripMeters, type Trip } from './journey.ts';
-import { findPlaces, LINES, provinceOf, route } from './railway.ts';
+import { arrivedBy, FIRST_TRIP, isFirstTrip, isTrip, isUnchosen, kmLeft, lockText, movedText, nextTrip, notAhead, progress, reached, SHORT_TRIP, STATIONS, tripKm, tripMeters, type Trip } from './journey.ts';
+import { findPlaces, LINES, linesOf, provinceOf, route, stationName, tripName } from './railway.ts';
 import type { Run } from './track.ts';
 
 const names = (before: number, after: number) => reached(before, after).map((s) => s.name);
 
 test('เริ่มที่กรุงเทพ แล้วบอกสถานีถัดไปกับระยะที่เหลือ', () => {
-  assert.deepEqual(progress(0), { at: STATIONS[0], next: STATIONS[1], toNext: 4800, ratio: 0 });
-  const p = progress(3200);
-  assert.equal(p.next?.name, 'สามเสน');
-  assert.equal(p.toNext, 1600);
+  assert.deepEqual(progress(0), { at: STATIONS[0], next: STATIONS[1], toNext: 7500, ratio: 0 });
+  const p = progress(5000);
+  assert.equal(p.next?.name, 'ชุมทางบางซื่อ');
+  assert.equal(p.toNext, 2500);
   assert.ok(Math.abs(p.ratio - 2 / 3) < 1e-9, String(p.ratio));
 });
 
@@ -39,9 +39,9 @@ test('วิ่งครบระยะที่บอกว่าเหลื�
 });
 
 test('รอบเดียวผ่านหลายสถานีได้ครบ และรอบถัดไปไม่นับซ้ำ', () => {
-  assert.deepEqual(names(3000, 8000), ['สามเสน', 'ชุมทางบางซื่อ']);
-  assert.deepEqual(names(0, 4800), ['สามเสน']);
-  assert.deepEqual(names(4800, 7000), []);
+  assert.deepEqual(names(3000, 23_000), ['ชุมทางบางซื่อ', 'ดอนเมือง']);
+  assert.deepEqual(names(0, 7500), ['ชุมทางบางซื่อ']);
+  assert.deepEqual(names(7500, 22_000), []);
   assert.deepEqual(names(751_400, 900_000), []);
 });
 
@@ -88,9 +88,14 @@ test('ชัยภูมิไปได้สองทาง เลือกท�
   assert.equal(kmOf('กรุงเทพ', 'จัตุรัส'), 310.2);
 });
 
+test('ระยะทั้งทริปปัดเป็นเลขเต็มเฉพาะทริปยาว', () => {
+  assert.deepEqual([6.5, 71.1, 99.9, 751.4].map(tripKm), [6.5, 71.1, 99.9, 751]);
+});
+
 test('ค่าตั้งต้นยังเป็นเส้นเดิมทุกสถานี', () => {
   assert.equal(route(FIRST_TRIP.from, FIRST_TRIP.to), STATIONS);
-  assert.equal(STATIONS.length, 15);
+  assert.equal(STATIONS.length, 14);
+  for (const { tracks } of LINES) assert.ok(!tracks.flat().some((s) => s.name === 'สามเสน'));
   assert.ok(isTrip(FIRST_TRIP) && isFirstTrip(FIRST_TRIP));
   // เลือกเส้นเดิมใหม่ทีหลัง ระยะเริ่มที่ศูนย์ ของที่ปลดล็อกจึงไม่ตรงสถานีแล้ว
   assert.equal(isFirstTrip({ ...FIRST_TRIP, since: 5 }), false);
@@ -117,6 +122,43 @@ test('รอบที่พาถึงสถานีพูดถึงเส�
   const stations = route(trip.from, trip.to);
   assert.deepEqual(progress(tripMeters(runs, trip), stations), { at: stations.at(-1), next: null, toNext: 0, ratio: 1 });
   assert.equal(arrivedBy(runs[3], runs, FIRST_TRIP)?.name, 'รังสิต');
+});
+
+test('ทริปแรกสลับสั้นกับยาวได้โดยระยะไม่หาย ทริปอื่นเริ่มใหม่', () => {
+  assert.deepEqual(route(SHORT_TRIP.from, SHORT_TRIP.to).map((s) => s.name), STATIONS.slice(0, 5).map((s) => s.name));
+  assert.deepEqual(nextTrip(FIRST_TRIP, 9330, 'กรุงเทพ', 'อยุธยา', 500), SHORT_TRIP);
+  assert.deepEqual(nextTrip(SHORT_TRIP, 72_000, 'กรุงเทพ', 'เชียงใหม่', 500), FIRST_TRIP);
+  // วิ่งเลยอยุธยามาแล้ว เลือกแล้วต้องมีทางให้วิ่ง ไม่ใช่ถึงทันที
+  assert.equal(nextTrip(FIRST_TRIP, 71_100, 'กรุงเทพ', 'อยุธยา', 500).since, 500);
+  assert.equal(nextTrip(FIRST_TRIP, 9330, 'กรุงเทพ', 'ลพบุรี', 500).since, 500);
+  assert.equal(nextTrip({ ...FIRST_TRIP, since: 5 }, 0, 'กรุงเทพ', 'อยุธยา', 500).since, 500);
+  assert.ok(isTrip(SHORT_TRIP) && isFirstTrip(SHORT_TRIP));
+  assert.deepEqual([FIRST_TRIP, SHORT_TRIP, { ...FIRST_TRIP, since: 5 }].map(isUnchosen), [true, false, false]);
+});
+
+test('หลังวิ่งจบบอกว่าขบวนขยับไปเท่าไร และอีกเท่าไรได้แบบใหม่', () => {
+  const runs = [run(300, 21), run(200, 5.23), run(100, 3)];
+  assert.equal(movedText(runs[0], runs, FIRST_TRIP), 'รอบนี้ขบวนขยับ 21.0 กม. ผ่าน 1 สถานี');
+  assert.equal(movedText(runs[1], runs, FIRST_TRIP), 'รอบนี้ขบวนขยับ 5.2 กม. ผ่าน 1 สถานี');
+  assert.equal(movedText(runs[2], runs, FIRST_TRIP), 'รอบนี้ขบวนขยับ 3.0 กม.');
+  assert.equal(movedText(runs[2], runs, { ...FIRST_TRIP, since: 200 }), '', 'วิ่งก่อนเลือกทริป');
+  const short: Trip = { from: 'บ้านปากพลี', to: 'ปราจีนบุรี', since: 0 }; // 6.5 กม.
+  assert.equal(movedText(runs[1], runs, short), 'รอบนี้ขบวนขยับ 3.5 กม. ผ่าน 1 สถานี', 'หยุดที่ปลายทาง');
+  assert.equal(movedText(runs[0], runs, short), '', 'จอดอยู่แล้ว');
+  assert.equal(lockText({ km: 71.1, name: 'โปสการ์ด' }, 25_200), 'วิ่งสะสมอีก 45.9 กม. ได้แบบโปสการ์ด');
+});
+
+test('บอกชื่อสายตามทริป รางร่วมถึงบ้านภาชีไม่นับเป็นสายเหนือถ้าไปต่อสายอื่น', () => {
+  const line = (from: string, to: string) => linesOf(route(from, to));
+  assert.equal(line('กรุงเทพ', 'เชียงใหม่'), 'สายเหนือ');
+  assert.equal(line('กรุงเทพ', 'อยุธยา'), 'สายเหนือ');
+  assert.equal(line('ขอนแก่น', 'กรุงเทพ'), 'สายอีสาน');
+  assert.equal(line('กรุงเทพ', 'นครปฐม'), 'สายใต้');
+  assert.equal(line('อยุธยา', 'พัทยา'), 'สายตะวันออก');
+  assert.equal(line('นครสวรรค์', 'ขอนแก่น'), 'สายเหนือและสายอีสาน');
+  for (const a of PLACES) for (const b of PLACES) assert.ok(a.name === b.name || line(a.name, b.name).split('และ').length <= 2, `${a.name} ${b.name}`);
+  assert.equal(tripName(FIRST_TRIP), 'กรุงเทพ (หัวลำโพง) → เชียงใหม่');
+  assert.equal(stationName('ชุมทางบางซื่อ'), 'สถานีรถไฟชุมทางบางซื่อ');
 });
 
 test('ข้อมูลเส้นทางที่เสียหายไม่ผ่าน', () => {
@@ -146,7 +188,7 @@ test('เลือกเส้นตอนนาฬิกาเดินเร�
 });
 
 test('ค้นหาด้วยชื่อเต็ม ชื่อย่อ หรือมีคำว่าจังหวัดนำหน้าก็เจอ', () => {
-  const find = (query: string) => findPlaces(query).flatMap(({ places }) => places.map((s) => s.name));
+  const find = (query: string) => findPlaces(query).map((s) => s.name);
   for (const query of ['กรุงเทพมหานคร', 'กรุงเทพฯ', 'กทม.', 'กทม', 'จังหวัดกรุงเทพมหานคร']) assert.deepEqual(find(query), ['กรุงเทพ'], query);
   for (const query of ['จังหวัดขอนแก่น', 'จังหวัด ขอนแก่น', 'จ.ขอนแก่น', ' ขอนแก่น ']) assert.deepEqual(find(query), ['ขอนแก่น'], query);
   assert.deepEqual(find('โคราช'), ['นครราชสีมา']);

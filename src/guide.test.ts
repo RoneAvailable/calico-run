@@ -35,12 +35,18 @@ test('แต่ละเรื่องสั้น และสารบัญ�
   for (const { id, title, lines } of GUIDE) assert.ok(lines.length >= 1 && lines.length <= (id === 'best' ? 6 : 3), title);
 });
 
-test('ฟีเจอร์เด่นอยู่บนสุด แต่ละข้อมีอีโมจิของตัวเอง และมีเรื่องติดดาวให้อ่านต่อครบทุกข้อ', () => {
+test('ฟีเจอร์เด่นอยู่บนสุด และมีเรื่องติดดาวให้อ่านต่อครบทุกข้อ', () => {
+  const [best, ...rest] = GUIDE;
+  assert.equal(best.id, 'best');
+  assert.equal(rest.filter(({ star }) => star).length, best.lines.length);
+});
+
+test('ฟีเจอร์เด่นอยู่บนสุด แต่ละข้อมีอีโมจิของตัวเอง ส่วนอื่นของคู่มือไม่มีอีโมจิ', () => {
   const [best, ...rest] = GUIDE;
   const marks = best.lines.map((line) => line.split(' ')[0]);
   for (const mark of marks) assert.match(mark, /^\p{Extended_Pictographic}\ufe0f?$/u);
-  assert.equal(new Set(marks).size, 6);
-  assert.equal(rest.filter(({ star }) => star).length, 6);
+  assert.equal(new Set(marks).size, best.lines.length);
+  for (const { title, lines } of rest) for (const text of [title, ...lines]) assert.doesNotMatch(text, /\p{Extended_Pictographic}/u);
 });
 
 test('คู่มือไม่พูดถึงของที่เครื่องนั้นไม่มี', () => {

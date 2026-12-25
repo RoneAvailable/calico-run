@@ -1,15 +1,19 @@
 import { useRef, type ReactNode } from 'react';
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { useBack } from './back';
+import { Button } from './Button';
 import { device } from './device';
 import { GUIDE } from './guide';
+import { Header } from './Header';
+import { Icon } from './Icon';
 import { useInstall } from './install';
 import { COLUMN, useLayout } from './layout';
 import { mood, pet, READY, sound } from './pets';
+import { Row } from './Row';
 import type { Tab } from './TabBar';
-import { color, font } from './theme';
+import { barlow, color, font, radius, space, thai } from './theme';
 
 const MANUAL_PDF: string = ''; // ลิงก์ไฟล์คู่มือ PDF ใส่แล้วปุ่มดาวน์โหลดขึ้นเอง
 
@@ -31,56 +35,36 @@ export function GuideScreen({ from, onBack }: { from: Tab; onBack(): void }) {
   return (
     <View style={[styles.page, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={[styles.header, styles.column]}>
-        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="กลับ" style={styles.link}>
-          <Text style={styles.linkText}>🏠 กลับ</Text>
-        </Pressable>
-        <Pressable onPress={() => jump(0)} accessibilityRole="button" accessibilityLabel="สารบัญ" style={styles.link}>
-          <Text style={styles.linkText}>สารบัญ ⬆️</Text>
-        </Pressable>
+        <Header onBack={onBack}>
+          <Button rank="link" label="สารบัญ" onPress={() => jump(0)} />
+        </Header>
       </View>
       <ScrollView ref={scroll} style={styles.flex} contentContainerStyle={[styles.column, styles.content, { paddingBottom: insets.bottom + 24 }]}>
         <View style={styles.cover}>
           <Image source={pet.face!} style={short ? styles.faceShort : styles.face} accessible={false} />
           <View style={styles.flex}>
-            <Text style={styles.title} accessibilityRole="header">
-              คู่มือ 📖
+            <Text style={thai.title} accessibilityRole="header">
+              คู่มือ
             </Text>
-            {/* ขึ้นบรรทัดเอง เพราะเบราว์เซอร์ตัดกลางชื่อน้อง */}
-            <Text style={styles.small}>{`ฉบับ${pet.name}พาทัวร์${sound}\nอยากรู้เรื่องไหนแตะเลย`}</Text>
+            <Text style={thai.body}>{`ฉบับ${pet.name}พาทัวร์${sound}`}</Text>
           </View>
         </View>
-        {MANUAL_PDF !== '' && (
-          <Pressable onPress={() => Linking.openURL(MANUAL_PDF)} accessibilityRole="link" style={({ pressed }) => [styles.download, pressed && styles.pressed]}>
-            <Text style={styles.linkText}>ดาวน์โหลดคู่มือ PDF 📄</Text>
-          </Pressable>
-        )}
+        {MANUAL_PDF !== '' && <Button rank="secondary" label="ดาวน์โหลดคู่มือ PDF" onPress={() => Linking.openURL(MANUAL_PDF)} />}
         <View style={styles.contents}>
-          {GUIDE.map(({ id, emoji, title }) => (
-            <Pressable
-              key={id}
-              onPress={() => jump(tops.current[id])}
-              accessibilityRole="button"
-              accessibilityLabel={title}
-              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-            >
-              <Text style={styles.chipText}>
-                {emoji} {title}
-              </Text>
-            </Pressable>
+          {GUIDE.map(({ id, title }) => (
+            <Row key={id} label={whole(title)} style={styles.entry} onPress={() => jump(tops.current[id])} />
           ))}
         </View>
         {GUIDE.map((section) => (
           <View key={section.id} onLayout={(e) => (tops.current[section.id] = e.nativeEvent.layout.y)} style={styles.section}>
-            <Text style={styles.heading} accessibilityRole="header">
-              {section.title} {section.emoji}
-              {section.star && ' ⭐'}
-            </Text>
+            <View style={styles.heading}>
+              <Text style={thai.heading} accessibilityRole="header">
+                {whole(section.title)}
+              </Text>
+              {section.star && <Icon name="star" size={18} color={color.ginger} />}
+            </View>
             {ART[section.id]}
-            {section.id === 'install' && install && (
-              <Pressable onPress={install} accessibilityRole="button" accessibilityLabel="ติดตั้งแอป" style={({ pressed }) => [styles.download, pressed && styles.pressed]}>
-                <Text style={styles.linkText}>ติดตั้งแอป 📲</Text>
-              </Pressable>
-            )}
+            {section.id === 'install' && install && <Button label="ติดตั้งแอป" onPress={install} />}
             {section.lines.map((line, i) => {
               // ฟีเจอร์เด่นมีอีโมจิของตัวเอง ใช้แทนจุดหน้าข้อ
               const [icon, text] = section.id === 'best' ? line.split(/ (.*)/) : [null, line];
@@ -88,7 +72,7 @@ export function GuideScreen({ from, onBack }: { from: Tab; onBack(): void }) {
             })}
           </View>
         ))}
-        <Text style={styles.credit}>ผลิตโดยบ้านน้องปี๊ปปี๊ป</Text>
+        <Text style={[thai.fine, styles.credit]}>ผลิตโดยบ้านน้องปี๊ปปี๊ป</Text>
       </ScrollView>
     </View>
   );
@@ -101,7 +85,7 @@ function Step({ line, mark }: { line: string; mark: number | string | null }) {
   return (
     <View style={styles.step}>
       {mark ? <Text style={typeof mark === 'number' ? styles.number : styles.mark}>{mark}</Text> : <View style={styles.dot} />}
-      <Text style={[styles.body, styles.flex]}>
+      <Text style={[thai.body, styles.flex]}>
         {whole(line).split('"').map((part, i) => (i % 2 ? <Text key={i} style={styles.name}>{part}</Text> : part))}
       </Text>
     </View>
@@ -115,7 +99,7 @@ function Install() {
   const android = device.system === 'android';
   return (
     <View
-      style={styles.art}
+      style={[styles.art, styles.tiles]}
       accessible
       accessibilityRole="image"
       accessibilityLabel={
@@ -133,12 +117,12 @@ function Install() {
           <Path d="M14 18H11V38H33V18H30M22 28V7M15 13L22 6L29 13" {...PEN} />
         </Tile>
       )}
-      <Next />
+      <Icon name="next" size={20} />
       <Tile label={android ? 'ติดตั้ง' : 'เพิ่มไปยังโฮม'}>
         <Rect x={9} y={9} width={26} height={26} rx={7} {...PEN} />
         <Path d="M22 16V28M16 22H28" {...PEN} />
       </Tile>
-      <Next />
+      <Icon name="next" size={20} />
       <View style={styles.tile}>
         <View style={[styles.icon, { backgroundColor: READY[0].palette.pad }]}>
           {/* ไอคอนบนหน้าจอโฮมเป็นหน้ารถด่วนเสมอ ไม่เปลี่ยนตามน้อง */}
@@ -163,23 +147,15 @@ function Tile({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Next() {
-  return (
-    <Svg width={14} height={20} viewBox="0 0 14 20" style={styles.next}>
-      <Path d="M3 3L11 10L3 17" {...PEN} />
-    </Svg>
-  );
-}
-
 /** ลำดับปุ่มของหน้าวิ่ง สีเดียวกับปุ่มจริง */
 function Buttons() {
   return (
     <View style={styles.art} accessible accessibilityRole="image" accessibilityLabel="ลำดับปุ่ม เริ่มวิ่ง พัก แล้วจบการวิ่ง">
       <Text style={styles.button}>เริ่มวิ่ง 🐾</Text>
-      <Next />
+      <Icon name="next" size={20} />
       <Text style={styles.button}>พัก {mood.rest}</Text>
-      <Next />
-      <Text style={[styles.button, styles.dark]}>จบการวิ่ง 🏁</Text>
+      <Icon name="next" size={20} />
+      <Text style={[styles.button, styles.quiet]}>จบการวิ่ง</Text>
     </View>
   );
 }
@@ -208,47 +184,28 @@ function Rail() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.fur },
   flex: { flex: 1 },
-  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: 20 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  link: { minWidth: 44, minHeight: 44, justifyContent: 'center' },
-  linkText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
+  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: space.edge },
+  header: { paddingVertical: 4 },
   content: { paddingTop: 4 },
-  cover: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cover: { flexDirection: 'row', alignItems: 'center', gap: space.control },
   face: { width: 104, height: 104 },
   faceShort: { width: 72, height: 72 },
-  title: { fontFamily: font.textBold, fontSize: 26, lineHeight: 42, color: color.soot },
-  small: { fontFamily: font.text, fontSize: 15, lineHeight: 24, color: color.ash },
-  download: { minHeight: 52, marginTop: 8, borderRadius: 18, backgroundColor: color.ginger, alignItems: 'center', justifyContent: 'center' },
-  contents: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  chip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 16, backgroundColor: color.padSoft, justifyContent: 'center' },
-  chipText: { fontFamily: font.textMed, fontSize: 15, lineHeight: 24, color: color.soot },
-  section: { gap: 10, paddingTop: 20, paddingBottom: 4 },
-  heading: { fontFamily: font.textBold, fontSize: 21, lineHeight: 34, color: color.soot },
-  step: { flexDirection: 'row', gap: 10 },
-  number: {
-    overflow: 'hidden',
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: color.ginger,
-    fontFamily: font.num,
-    fontSize: 17,
-    lineHeight: 26,
-    textAlign: 'center',
-    color: color.soot,
-  },
-  mark: { width: 26, fontSize: 18, lineHeight: 26, textAlign: 'center' },
-  dot: { width: 8, height: 8, marginTop: 9, marginHorizontal: 9, borderRadius: 4, backgroundColor: color.ginger },
-  body: { fontFamily: font.text, fontSize: 16, lineHeight: 26, color: color.soot },
+  contents: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: space.control },
+  entry: { width: '47%' },
+  section: { gap: space.inside, paddingTop: space.between },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: space.inside },
+  step: { flexDirection: 'row', gap: space.inside },
+  number: { ...barlow.small, width: 20 },
+  mark: { ...thai.body, width: 24, textAlign: 'center' },
+  dot: { width: 8, height: 8, marginTop: 9, marginHorizontal: 6, borderRadius: 4, backgroundColor: color.ginger },
   name: { fontFamily: font.textBold },
-  art: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, paddingHorizontal: 8, borderRadius: 20, backgroundColor: color.padSoft },
-  tile: { width: 72, alignItems: 'center', gap: 4 },
-  icon: { width: 56, height: 56, borderRadius: 14, backgroundColor: color.fur, alignItems: 'center', justifyContent: 'center' },
+  art: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: space.inside, paddingVertical: space.control, paddingHorizontal: space.inside, borderRadius: radius.box, backgroundColor: color.padSoft },
+  tiles: { flexWrap: 'nowrap', gap: 4 },
+  tile: { flex: 1, maxWidth: 88, alignItems: 'center', gap: 4 },
+  icon: { width: 56, height: 56, borderRadius: radius.box, backgroundColor: color.fur, alignItems: 'center', justifyContent: 'center' },
   iconFace: { width: 48, height: 48 },
-  tileText: { fontFamily: font.textMed, fontSize: 12, lineHeight: 20, color: color.soot },
-  next: { marginHorizontal: 2 },
-  button: { overflow: 'hidden', paddingHorizontal: 12, borderRadius: 14, backgroundColor: color.ginger, fontFamily: font.textBold, fontSize: 15, lineHeight: 38, color: color.soot },
-  dark: { backgroundColor: color.soot, color: color.fur },
-  pressed: { opacity: 0.7 },
-  credit: { marginTop: 28, textAlign: 'center', fontFamily: font.text, fontSize: 14, lineHeight: 22, color: color.ash },
+  tileText: { ...thai.fine, textAlign: 'center', color: color.soot },
+  button: { ...thai.fine, overflow: 'hidden', paddingHorizontal: 12, borderRadius: radius.chip, backgroundColor: color.ginger, fontFamily: font.textBold, lineHeight: 36, color: color.soot },
+  quiet: { borderWidth: 2, borderColor: color.soot, backgroundColor: color.fur, lineHeight: 32 },
+  credit: { marginTop: space.between },
 });

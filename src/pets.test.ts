@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // pets.ts เรียก require ของ Metro เพื่อเอาภาพ ใน node ไม่มี จึงใส่ตัวแทน
 (globalThis as any).require = () => 1;
-const { EVERYONE, faceIn, mood, PETS, READY, petOfDay, pickPet } = await import('./pets.ts');
+const { EVERYONE, faceIn, mood, PETS, READY, petOfDay, pickPet, withoutFace } = await import('./pets.ts');
 const { FACES } = await import('./stickers.ts');
 
 const light = (hex: string) => {
@@ -20,6 +20,7 @@ test('ตัวหนังสืออ่านออกบนสีของ�
   for (const { name, palette } of READY) {
     for (const back of [palette.main, palette.pad, palette.padSoft, palette.eye]) assert.ok(contrast('#2B2422', back) >= 4.5, `${name} ${back}`);
     assert.ok(contrast('#75665F', palette.padSoft) >= 4.5, `${name} ตัวหนังสือเทา`);
+    assert.ok(contrast('#FFFFFF', palette.deep ?? palette.patch[1]) >= 4.5, `${name} ตัวหนังสือขาวบนการ์ดเส้นใส`);
   }
 });
 
@@ -41,8 +42,11 @@ test('หน้าน้องตามอีโมจิในข้อคว�
   assert.equal(faceIn(`ส่งไม่สำเร็จ ${mood.cry} ลองอีกครั้งนะ`), 'sad');
   assert.equal(faceIn(`ส่งแล้ว ขอบคุณนะ ${mood.love}`), 'love');
   assert.equal(faceIn(`กู้กลับมาแล้ว 3 รอบ ${mood.love} · ${mood.cry} แบบของฉันกู้ได้ไม่ครบ`), 'sad');
-  assert.equal(faceIn(`GPS พร้อมแล้ว ${mood.hi}`), undefined);
+  assert.equal(faceIn('GPS พร้อมแล้ว 🎉'), undefined);
   assert.equal(faceIn(''), undefined);
+  assert.equal(withoutFace(`${mood.shock} สัญญาณ GPS หาย`), 'สัญญาณ GPS หาย');
+  assert.equal(withoutFace(`รอบนี้ค้างไว้\n${mood.shock} เห็นแค่ตำแหน่งคร่าว ๆ`), 'รอบนี้ค้างไว้\nเห็นแค่ตำแหน่งคร่าว ๆ');
+  assert.equal(withoutFace(`กู้แล้ว ${mood.love} · ${mood.cry} แบบของฉันกู้ได้ไม่ครบ`), 'กู้แล้ว · แบบของฉันกู้ได้ไม่ครบ');
 });
 
 test('ธีมทุกตัวสลับวันละตัวตามเวลาเครื่อง และวนครบ', () => {

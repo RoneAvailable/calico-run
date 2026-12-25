@@ -79,7 +79,7 @@ export function ClearLineCard({ run, title, place, date, clock, temp, photo, pic
         ) : (
           // เอาเงาสำหรับรูปไปทับสีสดของน้องแล้วสีจะขุ่น ไม่มีรูปจึงใช้สีเข้มของน้องเป็นพื้น สีสดเป็นเนินข้างล่าง
           <Svg width={width} height={height} viewBox={`0 0 1080 ${tall}`}>
-            <Rect width={1080} height={tall} fill={pet.palette.patch[1]} />
+            <Rect width={1080} height={tall} fill={pet.palette.deep ?? pet.palette.patch[1]} />
             <Path d={`M0 ${tall - hill - 250}C210 ${tall - hill - 210} 270 ${tall - hill} 540 ${tall - hill}S870 ${tall - hill - 210} 1080 ${tall - hill - 250}V${tall}H0Z`} fill={color.ginger} />
           </Svg>
         )}

@@ -18,6 +18,21 @@ const items = [...NAMES.map((name) => ({ key: name, name })), ...library.mine.ma
 const names = (list: { name: string }[]) => list.map(({ name }) => name).join();
 const read = (value: unknown) => lib.readLibrary(value, ['snow']);
 
+test('ของแต่งล่าสุดสี่ชิ้น จำทั้งคำและกรอบ กู้เติมท้าย ไม่เก็บข้อมูลเสีย', () => {
+  const train = { decor: 'little-train' } as const;
+  const a = { decor: 'cheer-easy', words: 'วิ่ง' } as const;
+  const b = { ...a, words: 'เดิน' };
+  const c = { ...a, decor: 'cheer-food' } as const;
+  const file = read({ recentDecor: [null, {}, { decor: 'หาย' }, { ...train, words: 'x' }, { ...a, words: 1 }, { ...a, words: ' ' },
+    { ...a, words: ' วิ่ง  ', id: 7 }, a, train, b, c, { decor: 'medal' }] });
+  assert.deepEqual(file.recentDecor, [a, train, b, c]);
+  const now = lib.rememberDecor(train)(file);
+  assert.deepEqual(now.recentDecor, [train, a, b, c]);
+  assert.deepEqual(lib.rememberDecor({ decor: 'medal' })(now).recentDecor, [{ decor: 'medal' }, train, a, b]);
+  assert.deepEqual(lib.merge(lib.rememberDecor(train)(read({})), file, []), now);
+  assert.deepEqual(lib.merge(now, read({ recentDecor: {} }), []), now);
+});
+
 test('หมวด: ล่าสุดเรียงตามเวลา ใช้บ่อยเรียงตามจำนวนครั้ง เท่ากันเอาอันที่เพิ่งใช้', () => {
   const group = (name: string, from = library) => names(lib.inGroup(items, name, from));
   assert.equal(group('ล่าสุด'), 'วิ่งเช้า กับน้อง,ตั๋วรถไฟ,สามสี');
@@ -29,6 +44,25 @@ test('หมวด: ล่าสุดเรียงตามเวลา ใ�
   assert.equal(group('เส้นทาง'), 'เส้นทาง');
   assert.equal(group('ทั้งหมด'), names(items));
   assert.equal(group('ล่าสุด', lib.EMPTY) + group('ใช้บ่อย', lib.EMPTY), '');
+});
+
+test('แถวแบบใต้การ์ด: ยังไม่เคยใช้เรียงตามที่ตั้งไว้ ใช้แล้วอันที่ใช้บ่อยมาก่อน ไม่เกินหกแบบ', () => {
+  const all = ['ปฏิทินรถไฟ', 'เส้นใส', 'สามสี', 'รอยเท้า', 'จัดเอง', 'ใบเสร็จ', 'โพลารอยด์', 'ป้ายเลขวิ่ง', 'เรียบ', 'เส้นทาง', 'ตั๋วรถไฟ'].map((name) => ({ key: name, name }));
+  const row = (route: boolean, from = lib.EMPTY, fresh?: string[]) => names(lib.shortList(all, from, route, fresh));
+  assert.equal(row(true), 'เส้นใส,สามสี,รอยเท้า,จัดเอง,ใบเสร็จ,โพลารอยด์');
+  assert.equal(row(false), 'สามสี,ใบเสร็จ,จัดเอง,โพลารอยด์,ป้ายเลขวิ่ง,เรียบ');
+  const used = { ...lib.EMPTY, uses: { เรียบ: { count: 3, at: 1 }, สามสี: { count: 1, at: 9 }, โปสการ์ด: { count: 9, at: 9 } } };
+  assert.equal(row(true, used), 'เรียบ,สามสี,เส้นใส,รอยเท้า,จัดเอง,ใบเสร็จ', 'แบบที่ยังล็อกไม่อยู่ใน items');
+  assert.equal(row(true, lib.EMPTY, ['ตั๋วรถไฟ']), 'เส้นใส,ตั๋วรถไฟ,สามสี,รอยเท้า,จัดเอง,ใบเสร็จ');
+});
+
+test('การ์ดใบใหม่ของรอบที่มีเส้นทาง เริ่มที่แบบที่เห็นเส้นทางเสมอ', () => {
+  const uses = (...keys: string[]) => ({ ...lib.EMPTY, uses: Object.fromEntries(keys.map((key, i) => [key, { count: 9 - i, at: 1 }])) });
+  const first = (route: boolean, ...keys: string[]) => lib.firstPick([...items, { key: 'เส้นใส', name: 'เส้นใส' }], uses(...keys), route);
+  assert.deepEqual([first(true), first(false)], ['เส้นใส', 'สามสี']);
+  assert.deepEqual([first(true, 'สามสี', 'จัดเอง'), first(false, 'เรียบ', 'จัดเอง')], ['จัดเอง', 'เรียบ']);
+  assert.deepEqual([first(true, 'mine:a', 'เรียบ'), first(false, 'mine:a')], ['เส้นใส', 'สามสี'], 'แบบของฉันอาจปิดเส้นทางไว้');
+  assert.equal(first(true, 'สามสี', 'โพลารอยด์', 'เรียบ', 'ตั๋วรถไฟ', 'ป้ายสถานี', 'หนังสือพิมพ์'), 'เส้นใส');
 });
 
 test('ค้นได้ทั้งไทยและอังกฤษ ไม่สนตัวใหญ่ตัวเล็กกับช่องว่าง', () => {
@@ -118,13 +152,17 @@ test('ข้อมูลเสียไม่ทำให้พัง ทิ้�
     mine: [{ ...mine('a', 'ก'), stickers: [{ ...stickers[0], x: 9 }, stickers[1], { id: 'p', kind: 'pet', pet: 'หายไป', face: 'sad', x: 0, y: 0, size: 1, turn: 0 }], show: 4 }, mine('a', 'id ซ้ำ'), { ...mine('b', ''), name: 8 }, mine('c', 'ก')],
     ratings: { สามสี: { stars: 6 }, เรียบ: { stars: 2.5 }, จัดเอง: { stars: 1, note: 'ย'.repeat(300) }, เส้นทาง: { stars: 4, note: 3 }, 'mine:หาย': { stars: 4, note: '' } },
     uses: { สามสี: { count: -1, at: 1 }, เรียบ: { count: 1, at: 'x' }, เส้นทาง: { count: 2, at: 3 } },
-    group: 'รถไฟ',
+    group: 'รถไฟ', // รุ่นก่อน 0.10.0 จำหมวดที่แตะไว้
+    more: 'ใช่',
+    dragged: true,
+    told: 7,
   });
   assert.equal(names(half.mine), 'ก,แบบของฉัน,ก 2');
   assert.deepEqual(half.mine[0].stickers.map(({ id, ...s }) => [id, 'on' in s && s.on]).slice(0, 2), [['distance', true], ['route', false]]);
   assert.deepEqual(half.mine[0].show, SHOW);
   assert.deepEqual(half.ratings, { จัดเอง: { stars: 1, note: 'ย'.repeat(200) }, เส้นทาง: { stars: 4, note: '' } });
-  assert.deepEqual([half.uses, half.group], [{ เส้นทาง: { count: 2, at: 3 } }, 'รถไฟ']);
+  assert.deepEqual(half.uses, { เส้นทาง: { count: 2, at: 3 } });
+  assert.deepEqual([half.more, half.dragged, half.told, 'group' in half], [false, true, '', false]);
 });
 
 test('รวมไฟล์สำรอง: ของในเครื่องชนะ ชื่อซ้ำเติมเลข เกินจำนวนไม่เข้า กู้ซ้ำแล้วเท่าเดิม', () => {
@@ -133,13 +171,13 @@ test('รวมไฟล์สำรอง: ของในเครื่อง
     mine: [mine('a', 'ชื่อเก่าในไฟล์'), mine('z', 'night run'), mine('y', 'สามสี')],
     ratings: { สามสี: { stars: 1, note: 'เก่า' }, โปสการ์ด: { stars: 4, note: '' }, 'mine:z': { stars: 2, note: '' } },
     uses: { สามสี: { count: 4, at: 99 }, เรียบ: { count: 2, at: 5 } },
-    group: 'รถไฟ',
+    more: true,
   };
   const once = lib.merge(library, file, NAMES);
   assert.equal(names(once.mine), 'วิ่งเช้า กับน้อง,Night Run,night run 2,สามสี 2');
   assert.deepEqual(once.ratings, { ...library.ratings, โปสการ์ด: { stars: 4, note: '' }, 'mine:z': { stars: 2, note: '' } });
   assert.deepEqual(once.uses, { ...library.uses, สามสี: { count: 9, at: 99 }, เรียบ: { count: 2, at: 5 } });
-  assert.equal(once.group, library.group);
+  assert.equal(once.more, library.more);
   assert.deepEqual(lib.merge(once, file, NAMES), once);
 
   const full = { ...library, mine: Array.from({ length: lib.MOST_MINE - 1 }, (_, i) => mine(`${i}`, `แบบที่ ${i}`)) };
@@ -179,6 +217,7 @@ test('เทศกาลขึ้นต้นแถวทั้งหมดเ�
   const summary = [{ key: 'ปฏิทินรถไฟ', name: 'ปฏิทินรถไฟ' }, ...cards];
   assert.equal(names(lib.inGroup(summary, lib.ALL, library, Date.parse('2026-12-25T12:00'))), 'ปฏิทินรถไฟ,คริสต์มาส,จัดเอง,ข้ามปี');
   assert.equal(names(lib.inGroup(cards, 'เทศกาล', library)), 'คริสต์มาส,ข้ามปี');
+  assert.deepEqual(['2026-12-25T12:00', '2026-12-31T12:00', '2027-01-15T12:00'].map((day) => lib.seasonCard(Date.parse(day))), ['คริสต์มาส', 'ข้ามปี', null]);
   assert.equal(names(lib.search(cards, 'christmas xmas snow santa')), 'คริสต์มาส');
   assert.equal(names(lib.search(cards, 'new year countdown fireworks')), 'ข้ามปี');
 });

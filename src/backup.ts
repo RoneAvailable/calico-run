@@ -1,5 +1,5 @@
 import { isCutout, type Cutout } from './cardStore.ts';
-import { isFirstTrip, isTrip, type Trip } from './journey.ts';
+import { isTrip, isUnchosen, type Trip } from './journey.ts';
 import { cutoutsOf, readLibrary, type Library } from './library.ts';
 import { isStepLength, isWalkFit, type Stride } from './steps.ts';
 import type { Run } from './track.ts';
@@ -58,8 +58,8 @@ export function unpackOwn(text: string, pets: string[]): Own {
   };
 }
 
-/** เส้นทางรถไฟที่เลือกเอง เส้นแรกหรือไฟล์ที่ไม่มีได้ null */
+/** ทริปที่เลือกเอง ไม่ได้เลือกหรือไฟล์ที่ไม่มีได้ null */
 export function unpackTrip(text: string) {
   const { trip } = JSON.parse(text);
-  return isTrip(trip) && !isFirstTrip(trip) ? trip : null;
+  return isTrip(trip) && !isUnchosen(trip) ? trip : null;
 }

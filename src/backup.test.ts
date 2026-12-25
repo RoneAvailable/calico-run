@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { packRuns, unpackExtras, unpackOwn, unpackRuns, unpackTrip } from './backup.ts';
-import { FIRST_TRIP } from './journey.ts';
+import { FIRST_TRIP, SHORT_TRIP } from './journey.ts';
 import { EMPTY, merge, type Library } from './library.ts';
 import { FACTS } from './stickers.ts';
 
@@ -29,6 +29,7 @@ test('ไฟล์ที่ไม่ใช่ของแอปนี้ได�
 const cutout = (id: string) => ({ id, uri: 'data:image/png;base64,AA', width: 640, height: 320 });
 const library: Library = {
   ...EMPTY,
+  recentDecor: [{ decor: 'gift-box' }, { decor: 'cheer-again', words: 'วันนี้ก็รอด' }],
   mine: [
     {
       id: 'mine:a',
@@ -63,6 +64,7 @@ test('เส้นทางรถไฟที่เลือกเองอย�
   const trip = { from: 'ขอนแก่น', to: 'ตรัง', since: 5 };
   assert.deepEqual(unpackTrip(packRuns([], 9, undefined, trip)), trip);
   assert.equal(unpackTrip(packRuns([], 9, undefined, FIRST_TRIP)), null);
+  assert.deepEqual(unpackTrip(packRuns([], 9, undefined, SHORT_TRIP)), SHORT_TRIP);
   assert.equal(unpackTrip(packRuns([], 9)), null);
   assert.equal(unpackTrip('{"trip":{"from":"ดาวอังคาร","to":"เชียงใหม่","since":1}}'), null);
 });

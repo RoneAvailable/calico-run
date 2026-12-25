@@ -6,6 +6,7 @@ import { CalendarCard } from './CalendarCard';
 import { inline, letters, squeeze } from './cardDetails';
 import { ChristmasCard } from './ChristmasCard';
 import { ClearLineCard, FactStack } from './ClearLineCard';
+import { FoodCard } from './FoodCard';
 import { CornerMedal, Medal } from './Medal';
 import { motion } from './motion';
 import { MusicCard } from './MusicCard';
@@ -23,11 +24,13 @@ import type { RecordKind } from './records';
 import { RouteLine } from './RouteLine';
 import { ScrapbookCard } from './ScrapbookCard';
 import { SignCard } from './SignCard';
+import { SkyCard } from './SkyCard';
 import { StickerLayer, type Hands, type Pasted } from './StickerLayer';
 import { StripCard } from './StripCard';
 import { color, font } from './theme';
 import { TicketCard } from './TicketCard';
 import { formatKm, formatPace, formatTime, hasRoute, pace, routeShape, type Point, type Run } from './track';
+import { WindowCard } from './WindowCard';
 
 // ทุกขนาดในไฟล์นี้คิดบนการ์ดกว้าง 1080 แล้วคูณ u ตัวอย่างบนจอกับรูปที่ส่งออกจึงตรงกัน
 // แต่ละแบบวางของลงในกรอบ width x height ที่ผู้เรียกเตรียมไว้
@@ -331,6 +334,7 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
         height={height}
         layout={layout}
         hands={hands}
+        km={s.km}
         facts={{
           route: hasRoute(run) && (
             <View {...motion('pop')} style={{ width: 400 * u, height: 400 * u }}>
@@ -403,36 +407,37 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
   );
 }
 
-/**
- * unlockAt คือระยะวิ่งรวมเป็นกิโลเมตร ตรงกับสถานีใน journey.ts · period คือใช้ได้เฉพาะการ์ดสรุปเดือนหรือปี
- * whole คือไม่มีรูปก็ครบในตัว ป้ายชวนใส่รูปจะไปทับหน้าน้องหรือเส้นทาง ปุ่มเลือกรูปอยู่ใต้การ์ดแล้ว
- */
-export type Template = { name: string; Card: ComponentType<CardProps>; stickers?: true; whole?: true; unlockAt?: number; period?: true };
+/** unlockAt คือระยะวิ่งรวมเป็นกิโลเมตร ตรงกับสถานีใน journey.ts · period คือใช้ได้เฉพาะการ์ดสรุปเดือนหรือปี */
+export type Template = { name: string; Card: ComponentType<CardProps>; stickers?: true; unlockAt?: number; period?: true };
 
+// ลำดับนี้คือลำดับใน "ดูทั้งหมด" ส่วนแถวใต้การ์ดเรียงเองใน library.ts
 export const TEMPLATES: Template[] = [
   { period: true, name: 'ปฏิทินรถไฟ', Card: CalendarCard },
-  { name: 'จัดเอง', Card: StickerCard, stickers: true },
+  { name: 'เส้นใส', Card: ClearLineCard },
   { name: 'สามสี', Card: Calico },
+  { name: 'รอยเท้า', Card: PawMapCard },
+  { name: 'จัดเอง', Card: StickerCard, stickers: true },
+  { name: 'ใบเสร็จ', Card: ReceiptCard },
   { name: 'โพลารอยด์', Card: Polaroid },
-  { name: 'เส้นทาง', Card: RouteCard },
-  { name: 'เส้นใส', Card: ClearLineCard, whole: true },
-  { name: 'นีออน', Card: NeonCard, whole: true },
-  { name: 'รอยเท้า', Card: PawMapCard, whole: true },
-  { name: 'แถบข้อมูล', Card: StripCard, whole: true },
+  { name: 'ป้ายเลขวิ่ง', Card: BibCard },
   { name: 'เรียบ', Card: Plain },
-  { name: 'ใบเสร็จ', Card: ReceiptCard, whole: true },
-  { name: 'เครื่องเล่นเพลง', Card: MusicCard, whole: true },
-  { name: 'สมุดภาพ', Card: ScrapbookCard, whole: true },
-  { name: 'ป้ายเลขวิ่ง', Card: BibCard, whole: true },
+  { name: 'เส้นทาง', Card: RouteCard },
+  { name: 'นีออน', Card: NeonCard },
+  { name: 'แถบข้อมูล', Card: StripCard },
+  { name: 'เครื่องเล่นเพลง', Card: MusicCard },
+  { name: 'สมุดภาพ', Card: ScrapbookCard },
+  { name: 'วิ่งแล้วกิน', Card: FoodCard },
+  { name: 'ฟ้าหลังวิ่ง', Card: SkyCard },
+  { name: 'ริมหน้าต่าง', Card: WindowCard },
   { name: 'ตั๋วรถไฟ', Card: TicketCard, unlockAt: 7.5 },
   { name: 'ป้ายสถานี', Card: SignCard, unlockAt: 22.2 },
   { name: 'หนังสือพิมพ์', Card: NewspaperCard, unlockAt: 29.8 },
-  { name: 'คริสต์มาส', Card: ChristmasCard, whole: true },
-  { name: 'ข้ามปี', Card: NewYearCard, whole: true },
+  { name: 'คริสต์มาส', Card: ChristmasCard },
+  { name: 'ข้ามปี', Card: NewYearCard },
   { name: 'โปสการ์ด', Card: PostcardCard, unlockAt: 71.1 },
 ];
 
-/** แบบที่รอบนี้ใช้ได้ อันแรกคือแบบของการ์ดใบใหม่ */
+/** แบบที่รอบนี้ใช้ได้ */
 export const templatesFor = (run: Run) => TEMPLATES.filter(({ period }) => !period || run.period);
 
 /** แบบที่ถอดรูปกับฉากหลังออกแล้วยังดูดี จึงคัดลอกเป็นสติกเกอร์พื้นใสได้ */

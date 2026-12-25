@@ -14,6 +14,12 @@ const LETTERS = 'bcdfghjkmnpqrstv';
 
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => LETTERS[n % LETTERS.length]).join('');
 
+export const MOST_A_DAY = 10; // กันกดรัวหรือส่งซ้ำจากแอป คนที่ยิงใส่แบบฟอร์มตรง ๆ กันจากตรงนี้ไม่ได้
+const DAY = 86_400_000;
+
+/** ส่งครบของ 24 ชั่วโมงนี้แล้ว · ใบที่ส่งทาง LINE ไม่ได้เข้าแบบฟอร์ม จึงไม่นับ */
+export const sentEnough = (sent: Feedback[], now = Date.now()) => sent.filter((f) => f.code && !f.shared && Math.abs(now - f.t) < DAY).length >= MOST_A_DAY;
+
 /** บรรทัดล่าสุดเท่าที่ใส่ได้ ไม่ตัดกลางบรรทัด */
 export function newestLines(lines: string[]) {
   let room = MOST_LOG + 1; // บรรทัดสุดท้ายไม่มีตัวขึ้นบรรทัดต่อท้าย
