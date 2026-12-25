@@ -11,18 +11,19 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import app from './app.json';
 import { CardScreen } from './src/CardScreen';
 import { loadLibrary, removeCard, tidyCards } from './src/cardStore';
-import { device } from './src/device';
-import { FeedbackScreen } from './src/FeedbackScreen';
+import { describe, device } from './src/device';
+import { FeedbackScreen, NO_POST } from './src/FeedbackScreen';
 import { GuideScreen } from './src/GuideScreen';
 import { HomeScreen } from './src/HomeScreen';
 import { FIRST_TRIP, totalOf, type Trip } from './src/journey';
 import { JourneyScreen } from './src/JourneyScreen';
 import { log } from './src/log';
+import './src/install'; // Chrome ชวนติดตั้งครั้งเดียว อาจมาก่อนหน้าแรกขึ้น
 import { keepApp, keepFile } from './src/offlineFiles';
 import { mood, pet, READY } from './src/pets';
 import { PetScreen } from './src/PetScreen';
 import { petSticker } from './src/petStickers';
-import { ReportScreen } from './src/ReportScreen';
+import { ReportScreen, type Shown } from './src/ReportScreen';
 import { RunScreen } from './src/RunScreen';
 import { FACES } from './src/stickers';
 import {
@@ -45,15 +46,15 @@ import {
 import { TabBar, type Tab } from './src/TabBar';
 import { UNLOCKS } from './src/templates';
 import { color } from './src/theme';
-import type { Run } from './src/track';
+import { topSpeed, type Run } from './src/track';
 
 type Screen =
   | { name: Tab }
   | { name: 'pets' }
-  | { name: 'report' }
+  | { name: 'report'; from?: Shown }
   | { name: 'guide'; from: Tab }
   | { name: 'run'; draft: Draft | null }
-  | { name: 'card'; run: Run };
+  | { name: 'card'; run: Run; back: Screen };
 
 // Alert ของ react-native-web ไม่ทำอะไรเลย
 const tell = (message: string) =>
@@ -66,8 +67,7 @@ function logOpen() {
   }
   // รอบวิ่งมีอยู่ในเครื่องนี้ที่เดียว ขอไม่ให้เบราว์เซอร์ลบทิ้งเองตอนพื้นที่ใกล้เต็ม
   navigator.storage?.persist?.().catch(() => {});
-  const system = { ios: 'iOS', android: 'Android', other: 'ไม่ใช่มือถือ' }[device.system];
-  log('เปิดแอป', `${app.expo.version} · ${device.home ? 'จากหน้าจอโฮม' : `ใน ${device.chrome ? 'Chrome' : 'เบราว์เซอร์'}`} · ${system} ${device.version}`.trim());
+  log('เปิดแอป', `${app.expo.version} · ${describe(device)}`);
   window.addEventListener('error', (e) => log('แอปขัดข้อง', e.error ?? e.message));
   window.addEventListener('unhandledrejection', (e) => log('งานเบื้องหลังล้มเหลว', e.reason));
 }
@@ -123,6 +123,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen | null>(null);
   // ข้อความที่ยังไม่ส่งเก็บไว้ตรงนี้ สลับแท็บแล้วจะได้ไม่หาย
   const [feedback, setFeedback] = useState('');
+  const [post, setPost] = useState(NO_POST);
   const ready = screen !== null && fontsReady;
 
   useEffect(() => {
@@ -181,6 +182,15 @@ export default function App() {
     saveFeedbackDraft(text).catch(() => {});
   }
 
+  /** เอาออกเฉพาะที่ส่งไป ระหว่างส่งอาจไปหน้าอื่นแล้วฝากข้อความต่อท้ายไว้ */
+  function sentFeedback(message: string) {
+    setFeedback((text) => {
+      const left = text.replace(message, '').trim();
+      saveFeedbackDraft(left).catch(() => {});
+      return left;
+    });
+  }
+
   /** ฝากข้อความจากหน้าการ์ด ต่อท้ายที่พิมพ์ค้างไว้ คนส่งได้อ่านก่อนส่ง */
   function draftFeedback(text: string) {
     if (!feedback.includes(text)) writeFeedback([feedback.trim(), text].filter(Boolean).join('\n\n'));
@@ -196,8 +206,8 @@ export default function App() {
       return;
     }
     const seconds = (ms: number) => Math.round(ms / 1000);
-    // ระยะบนลู่เป็นตัวเลขที่ผู้ใช้พิมพ์เอง จึงจดแค่จำนวนก้าว
-    log('จบการวิ่ง', `${run.indoor ? `ลู่วิ่ง ${run.steps ?? 0} ก้าว` : `${Math.round(run.distance)} ม.`} · วิ่ง ${seconds(run.activeMs)} วิ · สัญญาณหาย ${seconds(run.lostMs)} วิ`);
+    // เร็วสุดระหว่างสองจุดบอกได้ว่า GPS กระโดดไหม โดยไม่ต้องรู้ว่าวิ่งที่ไหน
+    log('จบการวิ่ง', `${run.indoor ? 'ลู่วิ่ง' : `${Math.round(run.distance)} ม. · ${run.points.length} จุด เร็วสุด ${topSpeed(run.points).toFixed(1)} ม./วิ`} · วิ่ง ${seconds(run.activeMs)} วิ · สัญญาณหาย ${seconds(run.lostMs)} วิ`);
     // ถ้าลบร่างไม่ได้ เปิดแอปครั้งหน้าจะเจอรอบเดิม กดจบซ้ำก็ทับ id เดิม ไม่เกิดรายการซ้ำ
     await clearDraft().catch(() => {});
     const again = runs.find((r) => r.id === run.id); // จบซ้ำรอบเดิม นับเฉพาะที่วิ่งเพิ่ม
@@ -205,7 +215,7 @@ export default function App() {
     setRuns((all) => [run, ...all.filter((r) => r.id !== run.id)]);
     // เก็บลงเครื่องแล้ว ค้างหน้าวิ่งไว้ให้เห็นน้องดีใจแวบหนึ่ง ลู่วิ่งได้เห็นไปแล้วตอนถามระยะ
     if (!run.indoor) await new Promise((done) => setTimeout(done, 1000));
-    setScreen({ name: 'card', run });
+    setScreen({ name: 'card', run, back: { name: 'home' } });
   }
 
   async function exitRun() {
@@ -270,7 +280,7 @@ export default function App() {
           onPets={() => setScreen({ name: 'pets' })}
           onReport={() => setScreen({ name: 'report' })}
           onGuide={() => setScreen({ name: 'guide', from: 'home' })}
-          onOpen={(run) => setScreen({ name: 'card', run })}
+          onOpen={(run) => setScreen({ name: 'card', run, back: screen })}
           onDelete={remove}
         />
       )}
@@ -279,6 +289,9 @@ export default function App() {
         <FeedbackScreen
           text={feedback}
           onText={writeFeedback}
+          post={post}
+          onPost={setPost}
+          onSent={sentFeedback}
           runs={runs}
           best={best}
           trip={trip}
@@ -290,9 +303,14 @@ export default function App() {
       )}
       {screen.name === 'pets' && <PetScreen onBack={() => setScreen({ name: 'home' })} />}
       {screen.name === 'report' && (
-        <ReportScreen runs={runs} onBack={() => setScreen({ name: 'home' })} onOpen={(run) => setScreen({ name: 'card', run })} />
+        <ReportScreen
+          runs={runs}
+          from={screen.from}
+          onBack={() => setScreen({ name: 'home' })}
+          onOpen={(run, from) => setScreen({ name: 'card', run, back: { name: 'report', from } })}
+        />
       )}
-      {screen.name === 'guide' && <GuideScreen onBack={() => setScreen({ name: screen.from })} />}
+      {screen.name === 'guide' && <GuideScreen from={screen.from} onBack={() => setScreen({ name: screen.from })} />}
       {(screen.name === 'home' || screen.name === 'journey' || screen.name === 'feedback') && (
         <TabBar tab={screen.name} onChange={(name) => setScreen({ name })} />
       )}
@@ -300,7 +318,7 @@ export default function App() {
         <RunScreen draft={screen.draft} onFinish={finish} onExit={exitRun} />
       )}
       {screen.name === 'card' && (
-        <CardScreen run={screen.run} runs={runs} best={best} trip={trip} onBack={() => setScreen({ name: 'home' })} onFeedback={draftFeedback} />
+        <CardScreen run={screen.run} runs={runs} best={best} trip={trip} from={screen.back.name} onBack={() => setScreen(screen.back)} onFeedback={draftFeedback} />
       )}
     </SafeAreaProvider>
   );
