@@ -116,7 +116,20 @@ export function stepCounter() {
 // ไม่ผูกกับจังหวะก้าว เพราะในงานเดียวกัน วิ่ง 8 ถึง 12 กม./ชม. จังหวะเพิ่มแค่ราว 7% แต่ก้าวยาวขึ้นราว 40%
 export const STEP_LENGTH = 1609.344 / 1951;
 
+/** ของที่จำจากระยะที่ลู่เคยบอก · step: ก้าววิ่งกี่เมตร · walk: ก้าวเดินยาวเป็นกี่เท่าของคนทั่วไป */
+export type Stride = { step?: number; walk?: number };
+
+const WALK_BELOW = 140; // ก้าวต่อนาที
+export const isWalk = (cadence: number) => cadence < WALK_BELOW;
 export const isStepLength = (v: unknown): v is number => typeof v === 'number' && v >= 0.3 && v <= 1.8;
+export const isWalkFit = (v: unknown): v is number => typeof v === 'number' && v >= 0.6 && v <= 1.6;
+
+/**
+ * ก้าวนี้กี่เมตร คนเดินเร็วขึ้นก้าวก็ยาวขึ้นด้วย ใช้ก้าววิ่งกับคนเดินระยะจะเกินราวหนึ่งในสี่
+ * จากงานเดียวกัน: ก้าวต่อไมล์ = 1,949 (ชาย 1,916) + 63.4 x นาทีต่อไมล์ - 14.1 x ส่วนสูงเป็นนิ้ว คิดที่ 163 ซม. กึ่งกลางชายหญิง
+ */
+export const strideAt = (cadence: number, { step = STEP_LENGTH, walk = 1 }: Stride) =>
+  isWalk(cadence) ? 1.56 * (1 - 63.4 / cadence) * walk : step;
 
 /** ก้าวจริงของคนนี้จากระยะที่ลู่บอก หรือ null เมื่อวิ่งสั้นไปหรือนับก้าวได้ไม่ตลอดรอบ */
 export function learnStepLength(meters: number, steps: number, activeMs: number, lostMs: number) {
@@ -128,9 +141,20 @@ export function learnStepLength(meters: number, steps: number, activeMs: number,
   return steps >= 500 && heard && isStepLength(length) ? length : null;
 }
 
-/** กิโลเมตรที่พิมพ์มา รับ 5 5.2 5,2 และเลขไทย คืนเป็นเมตร หรือ null เมื่ออ่านไม่ออกหรือไม่อยู่ใน 0.05 ถึง 100 */
-export function readKm(text: string) {
+/** จำจากรอบที่เดินหรือวิ่งเกือบทั้งรอบเท่านั้น รอบที่ปนกันบอกไม่ได้ว่าก้าวไหนที่กะผิด · guess: ระยะที่กะไว้ด้วย known */
+export function learnStride(meters: number, guess: number, steps: number, walked: number, activeMs: number, lostMs: number, known: Stride): Stride {
+  const length = learnStepLength(meters, steps, activeMs, lostMs);
+  if (!length) return known;
+  if (walked <= steps * 0.1) return { ...known, step: length };
+  const walk = ((known.walk ?? 1) * meters) / guess;
+  return walked >= steps * 0.9 && isWalkFit(walk) ? { ...known, walk } : known;
+}
+
+export type Unit = 'เมตร' | 'กม.';
+
+/** ระยะที่พิมพ์มา รับ 5 5.2 5,2 และเลขไทย คืนเป็นเมตร หรือ null เมื่ออ่านไม่ออกหรือไม่อยู่ใน 10 เมตรถึง 100 กม. */
+export function readDistance(text: string, unit: Unit) {
   const plain = arabic(text).trim().replace(',', '.');
-  const km = /^(\d+\.?\d*|\.\d+)$/.test(plain) ? Number(plain) : NaN;
-  return km >= 0.05 && km <= 100 ? Math.round(km * 1000) : null;
+  const meters = /^(\d+\.?\d*|\.\d+)$/.test(plain) ? Math.round(Number(plain) * (unit === 'กม.' ? 1000 : 1)) : NaN;
+  return meters >= 10 && meters <= 100_000 ? meters : null;
 }

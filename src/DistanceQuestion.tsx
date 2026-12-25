@@ -1,22 +1,33 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { COLUMN, useLayout } from './layout';
 import { MoodSpot } from './MoodFace';
 import { mood, sound } from './pets';
-import { readKm } from './steps';
+import { readDistance, type Unit } from './steps';
 import { color, font } from './theme';
 import { formatKm } from './track';
+
+const UNITS: Unit[] = ['เมตร', 'กม.'];
+const write = (meters: number, unit: Unit) => (unit === 'กม.' ? formatKm(meters) : String(Math.round(meters)));
 
 /** ถามระยะจากหน้าจอของลู่ตอนจบ ใส่ค่าที่กะจากก้าวไว้ให้ก่อน ไม่แก้ก็ได้ค่าเดิมเป๊ะ */
 export function DistanceQuestion({ meters, steps, onSave, onBack }: { meters: number; steps: number; onSave(meters: number): void; onBack(): void }) {
   const insets = useSafeAreaInsets();
   const { short } = useLayout();
-  const guess = meters >= 50 ? formatKm(meters) : '';
-  const [text, setText] = useState(guess);
-  const answer = guess && text === guess ? meters : readKm(text);
+  const counted = meters >= 1;
+  // ไม่ถึงกิโลบอกเป็นเมตร เดินสั้น ๆ จะได้เห็นเลขจริง ไม่ใช่ 0.02
+  const natural: Unit = counted && meters < 1000 ? 'เมตร' : 'กม.';
+  const [unit, setUnit] = useState(natural);
+  const [text, setText] = useState(counted ? write(meters, natural) : '');
+  const answer = counted && text === write(meters, unit) ? meters : readDistance(text, unit);
   const save = () => answer !== null && onSave(answer);
+
+  function change(next: Unit) {
+    if (answer !== null) setText(write(answer, next));
+    setUnit(next);
+  }
 
   return (
     <ScrollView
@@ -31,31 +42,44 @@ export function DistanceQuestion({ meters, steps, onSave, onBack }: { meters: nu
     >
       <View style={short && styles.half}>
         <Text style={styles.title} accessibilityRole="header">
-          ลู่บอกว่ากี่กิโล {mood.nose}
+          ลู่บอกว่าไกลแค่ไหน {mood.nose}
         </Text>
         <Text style={styles.body}>
           {steps > 0
-            ? `นับได้ ${steps.toLocaleString('th-TH')} ก้าว${guess && ` กะให้ราว ${guess} กม.`} ถ้าหน้าจอลู่บอกไม่ตรง แก้ได้เลย${sound}`
+            ? `นับได้ ${steps.toLocaleString('th-TH')} ก้าว${counted ? ` กะให้ราว ${write(meters, natural)} ${natural}` : ''} ถ้าหน้าจอลู่บอกไม่ตรง แก้ได้เลย${sound}`
             : `รอบนี้ไม่ได้นับก้าว ดูระยะบนหน้าจอลู่แล้วพิมพ์ได้เลย${sound}`}
         </Text>
         <View style={styles.field}>
           <TextInput
-            accessibilityLabel="ระยะบนลู่ เป็นกิโลเมตร"
+            accessibilityLabel={`ระยะบนลู่ เป็น${unit === 'กม.' ? 'กิโลเมตร' : 'เมตร'}`}
             value={text}
             onChangeText={setText}
             onSubmitEditing={save}
             inputMode="decimal"
             maxLength={7}
             selectTextOnFocus
-            placeholder="0.00"
+            placeholder={unit === 'กม.' ? '0.00' : '0'}
             placeholderTextColor={color.ash}
             returnKeyType="done"
             style={styles.input}
           />
-          <Text style={styles.unit}>กม.</Text>
+          <View role="group" aria-label="หน่วยของระยะ" style={styles.units}>
+            {UNITS.map((name) => (
+              <Pressable
+                key={name}
+                onPress={() => change(name)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: name === unit }}
+                aria-pressed={name === unit}
+                style={[styles.unit, name === unit && { backgroundColor: color.soot }]}
+              >
+                <Text style={[styles.unitText, name === unit && { color: color.fur }]}>{name}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
         <Text style={styles.hint} accessibilityLiveRegion="polite">
-          {text.trim() !== '' && answer === null ? `พิมพ์เป็นตัวเลขตั้งแต่ 0.05 ถึง 100 นะ เช่น 5.2 ${mood.laugh}` : ''}
+          {text.trim() !== '' && answer === null ? (unit === 'กม.' ? `พิมพ์เป็นตัวเลขตั้งแต่ 0.01 ถึง 100 นะ เช่น 5.2 ${mood.laugh}` : `ถ้าลู่บอกเป็นกิโล แตะ กม. ก่อนนะ ${mood.laugh}`) : ''}
         </Text>
       </View>
       <View style={[styles.rest, short && styles.half]}>
@@ -85,7 +109,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     minWidth: 0,
-    height: 76,
+    height: 88,
     paddingHorizontal: 16,
     borderWidth: 2,
     borderColor: color.soot,
@@ -94,7 +118,9 @@ const styles = StyleSheet.create({
     fontSize: 48,
     color: color.soot,
   },
-  unit: { fontFamily: font.textBold, fontSize: 22, lineHeight: 34, color: color.soot },
+  units: { borderRadius: 20, backgroundColor: color.padSoft },
+  unit: { minWidth: 64, height: 44, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  unitText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
   hint: { minHeight: 26, marginTop: 4, fontFamily: font.textMed, fontSize: 15, lineHeight: 26, color: color.soot },
   rest: { flexGrow: 1, alignSelf: 'stretch' },
   buttons: { gap: 12 },

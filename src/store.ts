@@ -3,13 +3,13 @@ import { isRun } from './backup.ts';
 import { packPoints, unpackPoints } from './pointPack.ts';
 import { FIRST_TRIP, isTrip, notAhead, type Trip } from './journey.ts';
 import type { Point, Run, Track } from './track.ts';
-import { isStepLength } from './steps.ts';
+import { isStepLength, isWalkFit, type Stride } from './steps.ts';
 
-// indoor กับ steps มีเฉพาะรอบบนลู่วิ่ง
-export type Draft = { startedAt: number; activeMs: number; track: Track; indoor?: true; steps?: number };
+// indoor steps walked มีเฉพาะรอบบนลู่วิ่ง walked คือก้าวที่เป็นจังหวะเดิน
+export type Draft = { startedAt: number; activeMs: number; track: Track; indoor?: true; steps?: number; walked?: number };
 
-/** indoor: ครั้งล่าสุดเลือกลู่วิ่ง · step: ก้าวละกี่เมตร จำจากระยะที่ลู่เคยบอก */
-export type Treadmill = { indoor: boolean; step?: number };
+/** indoor: ครั้งล่าสุดเลือกลู่วิ่ง */
+export type Treadmill = { indoor: boolean } & Stride;
 
 const RUN = 'calico:run:';
 const DRAFT = 'calico:draft';
@@ -26,13 +26,13 @@ const numbers = (...values: unknown[]) => values.every(Number.isFinite);
 const isPoints = (v: any): v is Point[] =>
   Array.isArray(v) && v.every((p) => numbers(p?.lat, p?.lng, p?.t));
 const isDraft = (v: any): v is Draft =>
-  numbers(v?.startedAt, v?.activeMs, v?.track?.distance, v?.track?.since, v?.track?.seenAt, v?.track?.lostMs, v?.steps ?? 0) &&
+  numbers(v?.startedAt, v?.activeMs, v?.track?.distance, v?.track?.since, v?.track?.seenAt, v?.track?.lostMs, v?.steps ?? 0, v?.walked ?? 0) &&
   isPoints(v.track.points);
 
 const isMeters = (v: unknown): v is number => numbers(v) && (v as number) >= 0;
 
 const isTreadmill = (v: any): v is Treadmill =>
-  typeof v?.indoor === 'boolean' && (v.step === undefined || isStepLength(v.step));
+  typeof v?.indoor === 'boolean' && (v.step === undefined || isStepLength(v.step)) && (v.walk === undefined || isWalkFit(v.walk));
 
 const isFeedback = (v: any): v is Feedback => numbers(v?.t) && typeof v.text === 'string';
 

@@ -68,10 +68,10 @@ test('เส้นทางรถไฟที่เลือกเองอย�
 });
 
 test('ระยะรวม ก้าวบนลู่ และน้องที่เลือกอยู่ในไฟล์ ค่าเสียทิ้งเฉพาะค่านั้น ไฟล์เก่าไม่มีผล', () => {
-  const own = { best: 80_000, step: 0.91, pet: 'coco' };
-  const none = { best: undefined, step: undefined, pet: undefined };
+  const own = { best: 80_000, step: 0.91, walk: 0.9, pet: 'coco' };
+  const none = { best: undefined, step: undefined, walk: undefined, pet: undefined };
   assert.deepEqual(unpackOwn(packRuns([run('1')], 9, undefined, undefined, own), ['coco']), own);
   assert.deepEqual(unpackOwn(packRuns([run('1')], 9), ['coco']), none);
   assert.deepEqual(unpackOwn('{"best":"9","step":0.91,"pet":"coco"}', ['snow']), { ...none, step: 0.91 });
-  assert.deepEqual(unpackOwn('{"best":1e999,"step":9,"pet":["coco"]}', ['coco']), none);
+  assert.deepEqual(unpackOwn('{"best":1e999,"step":9,"walk":9,"pet":["coco"]}', ['coco']), none);
 });

@@ -20,7 +20,7 @@ import { MoodSpot } from './MoodFace';
 import { Patch } from './Patches';
 import { loadTreadmill, saveDraft, saveTreadmill, type Draft, type Treadmill } from './store';
 import { faceIn, mood, pet, sound } from './pets';
-import { learnStepLength, STEP_LENGTH } from './steps';
+import { isWalk, learnStride, strideAt } from './steps';
 import type { Face } from './stickers';
 import { color, font } from './theme';
 import {
@@ -51,8 +51,8 @@ const elapsed = (s: Session, now: number) =>
   s.activeMs + (s.resumedAt === null ? 0 : Math.max(0, now - s.resumedAt));
 
 function keepDraft(s: Session) {
-  const { startedAt, track, indoor, steps } = s;
-  return saveDraft({ startedAt, activeMs: elapsed(s, Date.now()), track, indoor, steps });
+  const { startedAt, track, indoor, steps, walked } = s;
+  return saveDraft({ startedAt, activeMs: elapsed(s, Date.now()), track, indoor, steps, walked });
 }
 
 export function RunScreen({
@@ -88,12 +88,13 @@ export function RunScreen({
   const [cadence, setCadence] = useState(0);
   const sensor = useStepSensor((beat) => {
     const t = Date.now();
-    const meters = beat.steps * (treadmill?.step ?? STEP_LENGTH);
+    const meters = beat.steps * strideAt(beat.cadence, treadmill ?? {});
     setCadence(beat.cadence);
     setSession((s) => {
       if (!s) return s;
       const track = pauseTrack(s.track, t); // เงียบไปนานแค่ไหนก่อนก้าวนี้
-      return { ...s, steps: (s.steps ?? 0) + beat.steps, track: { ...track, distance: track.distance + meters, seenAt: t } };
+      const walked = (s.walked ?? 0) + (isWalk(beat.cadence) ? beat.steps : 0);
+      return { ...s, steps: (s.steps ?? 0) + beat.steps, walked, track: { ...track, distance: track.distance + meters, seenAt: t } };
     });
   });
 
@@ -260,8 +261,7 @@ export function RunScreen({
     const { startedAt, activeMs, track } = session;
     const { distance, lostMs } = track;
     const steps = Math.round(session.steps ?? 0);
-    const step = learnStepLength(meters, steps, activeMs, lostMs);
-    if (step && meters !== distance) saveTreadmill({ indoor: true, step }).catch(() => {});
+    if (meters !== distance) saveTreadmill({ ...learnStride(meters, distance, steps, session.walked ?? 0, activeMs, lostMs, treadmill ?? {}), indoor: true }).catch(() => {});
     onFinish({ id: String(startedAt), startedAt, distance: meters, activeMs, lostMs, points: [], indoor: true, ...(steps > 0 && { steps }) });
   }
 

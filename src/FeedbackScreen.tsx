@@ -11,6 +11,7 @@ import { isFirstTrip, type Trip } from './journey';
 import { cutoutsOf, EMPTY, merge, MOST_MINE, type Library } from './library';
 import { clearLog, log, readLog, type Entry } from './log';
 import { MoodFace } from './MoodFace';
+import type { Stride } from './steps';
 import { freeRoom, holdRoom, loadFeedback, loadTreadmill, saveFeedback, saveTreadmill, type Feedback } from './store';
 import { EVERYONE, faceIn, keepPet, mood, ownPet, pet, PETS, READY, sound } from './pets';
 import { TEMPLATES } from './templates';
@@ -277,7 +278,7 @@ async function restoreExtras(file: Extras, have: Extras) {
 }
 
 /** ก้าวบนลู่กับน้องที่เลือก เครื่องที่มีของตัวเองแล้วไม่ไปเปลี่ยนให้ คืนประโยคต่อท้าย */
-async function restoreOwn({ step, pet: id }: Own) {
+async function restoreOwn({ step, walk, pet: id }: Own) {
   let said = '';
   try {
     if (id && ownPet() === null) {
@@ -285,7 +286,7 @@ async function restoreOwn({ step, pet: id }: Own) {
       if (id !== pet.id) said = ` · เปิดแอปครั้งหน้า ${id === EVERYONE ? 'น้องทุกตัว' : PETS.find((p) => p.id === id)!.name}จะมาวิ่งด้วย`;
     }
     const treadmill = await loadTreadmill();
-    if (step && !treadmill.step) await saveTreadmill({ ...treadmill, step });
+    if (step || walk) await saveTreadmill({ ...treadmill, step: treadmill.step ?? step, walk: treadmill.walk ?? walk });
   } catch (error) {
     log('กู้น้องกับก้าวบนลู่ไม่ได้', error);
     said = ` · ${mood.cry} น้องที่เลือกกับก้าวบนลู่กู้ได้ไม่ครบ ที่ว่างอาจเต็ม`;
@@ -299,7 +300,7 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
   const picker = useRef<HTMLInputElement>(null);
   // อ่านไว้ก่อนแตะ Safari ยอมให้แชร์เฉพาะตอนที่เพิ่งแตะ · null คือยังอ่านไม่เสร็จ
   const [extras, setExtras] = useState<Extras | null>(null);
-  const [step, setStep] = useState<number>();
+  const [stride, setStride] = useState<Stride>({});
   const [lost, setLost] = useState(false); // อ่านแบบหรือรูปสติกเกอร์ไม่ได้ ต้องบอกว่าไฟล์ไม่ครบ
   const mine = extras?.library.mine.length ?? 0;
 
@@ -312,7 +313,7 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
     setLost(false);
     const [library = EMPTY, { cutouts, trouble }, treadmill] = await Promise.all([loadLibrary(PET_IDS).catch(fail), loadCutouts(), loadTreadmill().catch(() => null)]);
     if (trouble) fail(trouble);
-    setStep(treadmill?.step);
+    setStride({ step: treadmill?.step, walk: treadmill?.walk });
     setExtras({ library, cutouts });
   }
   useEffect(() => {
@@ -322,7 +323,7 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
   async function backup() {
     setNote('');
     const now = Date.now();
-    const file = new File([packRuns(runs, now, extras!, trip, { best, step, pet: ownPet() ?? undefined })], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
+    const file = new File([packRuns(runs, now, extras!, trip, { best, ...stride, pet: ownPet() ?? undefined })], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
     try {
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
       else download(file);

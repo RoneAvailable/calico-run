@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isStepLength, learnStepLength, readKm, STEP_LENGTH, stepCounter } from './steps.ts';
+import { isStepLength, isWalkFit, learnStepLength, learnStride, readDistance, STEP_LENGTH, stepCounter, strideAt } from './steps.ts';
 
 const G = 9.81;
 const { PI, sin, cos, exp } = Math;
@@ -191,9 +191,39 @@ test('จำความยาวก้าวเฉพาะเมื่อน�
   assert.ok(isStepLength(STEP_LENGTH));
 });
 
-test('ระยะที่พิมพ์ รับจุด จุลภาค และเลขไทย ตั้งแต่ 0.05 ถึง 100', () => {
-  for (const [text, meters] of [['5', 5000], ['5.2', 5200], ['5,2', 5200], [' ๕.๒๕ ', 5250], ['๑๐', 10_000], ['5.', 5000], ['.5', 500], ['0.05', 50], ['100', 100_000]] as const) {
-    assert.equal(readKm(text), meters, text);
+test('คนเดินกะระยะด้วยก้าวเดิน ไม่ใช่ก้าววิ่ง และเดินเร็วขึ้นก้าวยาวขึ้น', () => {
+  // จังหวะกับความเร็วของคนสูง 163 ซม. จากสูตรในงานวิจัยที่อ้างไว้ใน steps.ts (นาทีต่อไมล์ -> ก้าวต่อไมล์)
+  for (const pace of [15, 17.5, 20, 25, 30]) {
+    const perMile = (1949 + 1916) / 2 + 63.4 * pace - 14.1 * (163 / 2.54);
+    const error = off(strideAt(perMile / pace, {}), 1609.344 / perMile);
+    assert.ok(Math.abs(error) <= 1, `${pace} นาทีต่อไมล์ คลาด ${error.toFixed(1)}%`);
   }
-  for (const bad of ['', ' ', '.', ',', '0', '0.04', '100.1', '-5', '5.2.1', '1,234.5', '1e1', '5 km', 'ห้า', 'Infinity']) assert.equal(readKm(bad), null, bad);
+  assert.ok(strideAt(115, {}) < STEP_LENGTH * 0.87);
+  assert.equal(strideAt(165, {}), STEP_LENGTH);
+  assert.equal(strideAt(165, { step: 1, walk: 0.8 }), 1);
+  assert.ok(Math.abs(strideAt(115, { step: 1, walk: 0.8 }) / strideAt(115, {}) - 0.8) < 1e-9);
+});
+
+test('แก้ระยะแล้วจำแยกเดินกับวิ่ง รอบที่ปนกันไม่จำ', () => {
+  const minutes = 60_000;
+  // เดิน 20 นาที 2,300 ก้าว กะไว้ 1,600 เมตร ลู่บอก 1,440
+  assert.deepEqual(learnStride(1440, 1600, 2300, 2300, 20 * minutes, 0, {}), { walk: 0.9 });
+  // รอบต่อมากะด้วย 0.9 แล้ว ยังแก้ลงได้อีก และก้าววิ่งที่จำไว้ไม่เปลี่ยน
+  const again = learnStride(1200, 1500, 2300, 2300, 20 * minutes, 0, { step: 0.95, walk: 0.9 });
+  assert.equal(again.step, 0.95);
+  assert.ok(Math.abs(again.walk! - 0.72) < 1e-9);
+  assert.deepEqual(learnStride(3000, 2700, 3300, 0, 20 * minutes, 0, { walk: 0.9 }), { walk: 0.9, step: 3000 / 3300 });
+  assert.deepEqual(learnStride(2000, 2400, 3000, 1500, 23 * minutes, 0, { walk: 0.9 }), { walk: 0.9 }); // เดินสลับวิ่ง
+  assert.deepEqual(learnStride(2400, 500, 1600, 1600, 20 * minutes, 0, {}), {}); // วิ่งแต่นับได้ครึ่งเดียว จังหวะเลยดูเหมือนเดิน
+  assert.deepEqual(learnStride(100, 80, 120, 120, minutes, 0, {}), {}); // สั้นไป
+  for (const bad of [undefined, null, '1', NaN, 0, 0.5, 1.7]) assert.equal(isWalkFit(bad), false);
+});
+
+test('ระยะที่พิมพ์ รับจุด จุลภาค และเลขไทย ตั้งแต่ 10 เมตรถึง 100 กม.', () => {
+  for (const [text, meters] of [['5', 5000], ['5.2', 5200], ['5,2', 5200], [' ๕.๒๕ ', 5250], ['๑๐', 10_000], ['5.', 5000], ['.5', 500], ['0.01', 10], ['100', 100_000]] as const) {
+    assert.equal(readDistance(text, 'กม.'), meters, text);
+  }
+  for (const [text, meters] of [['10', 10], ['๓๕๐', 350], ['412.6', 413], ['5200', 5200], ['100000', 100_000]] as const) assert.equal(readDistance(text, 'เมตร'), meters, text);
+  for (const bad of ['', ' ', '.', ',', '0', '0.004', '100.1', '-5', '5.2.1', '1,234.5', '1e1', '5 km', 'ห้า', 'Infinity']) assert.equal(readDistance(bad, 'กม.'), null, bad);
+  for (const bad of ['', '9', '0.35', '100001']) assert.equal(readDistance(bad, 'เมตร'), null, bad);
 });
