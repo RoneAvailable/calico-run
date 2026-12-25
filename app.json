@@ -2,7 +2,7 @@
   "expo": {
     "name": "รถด่วน รัน",
     "slug": "calico-run",
-    "version": "0.12.1-beta",
+    "version": "0.12.2-beta",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
