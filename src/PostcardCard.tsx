@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { inline, letters, squeeze } from './cardDetails';
+import { headroom, inline, letters, squeeze } from './cardDetails';
 import { Medal } from './Medal';
 import { motion } from './motion';
 import { Name } from './NewspaperCard';
@@ -18,13 +18,17 @@ const EDGE = 58;
 const STAMP = { width: 320, height: 396 };
 const MARK = 340;
 
-/** ลายมือ: ไม่มีฟอนต์ลายมือไทย ใช้ตัวเอียงแทน เผื่อขอบบนให้วรรณยุกต์ซ้อน ขอบขวาให้หางตัวเอียง */
-function Hand({ children, size, lines = 1 }: { children: string; size: number; lines?: 1 | 2 }) {
+/** ลายมือ: ไม่มีฟอนต์ลายมือไทย ใช้ตัวเอียงแทน เผื่อขอบขวาให้หางตัวเอียง */
+export function Hand({ children, size, lines = 1 }: { children: string; size: number; lines?: 1 | 2 }) {
   return (
     <Text
       allowFontScaling={false}
       numberOfLines={lines}
-      style={[{ fontFamily: font.textMed, fontStyle: 'italic', fontSize: size, lineHeight: size * 1.5, paddingTop: size * 0.2, marginTop: size * -0.2, paddingRight: size * 0.2, textAlign: 'center', color: color.soot }, { textWrap: 'balance' } as object]}
+      style={[
+        { fontFamily: font.textMed, fontStyle: 'italic', fontSize: size, lineHeight: size * 1.5, ...headroom(size), paddingRight: size * 0.2, textAlign: 'center', color: color.soot },
+        // ใส่กับบรรทัดเดียวไม่ได้ มันสั่งให้ข้อความกลับมาตัดบรรทัด
+        lines === 2 && ({ textWrap: 'balance' } as object),
+      ]}
     >
       {children}
     </Text>
@@ -119,7 +123,7 @@ export function PostcardCard({ run, title, place, date, clock, temp, photo, reco
           <Svg width="100%" height={24 * u} viewBox="0 0 600 24" preserveAspectRatio="none" style={{ position: 'absolute', left: 60 * u, bottom: 14 * u }}>
             <Path d="M4 12C140 4 300 10 470 4C400 8 340 10 290 20" fill="none" stroke={color.ginger} strokeWidth={6} strokeLinecap="round" />
           </Svg>
-          <Hand size={size * u} lines={long ? 2 : 1}>{greeting}</Hand>
+          <Hand size={size * u} lines={2}>{greeting}</Hand>
         </View>
       </View>
       <View {...motion('fade')} style={{ position: 'absolute', left: 72 * u, right: 72 * u, bottom: foot * u, flexDirection: 'row' }}>

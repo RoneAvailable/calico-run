@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { centerOf, covers, follow, followPet, nextTurn, reshape, resized, type Fingers, type Spot, type Sticker } from './stickers.ts';
+import { centerOf, covers, FACTS, follow, followPet, LINES, nextLine, nextTurn, readStickers, reshape, resized, type Fingers, type Spot, type Sticker } from './stickers.ts';
 
 const card = { width: 1080, height: 1920 };
 const box = { width: 400, height: 100 };
@@ -96,4 +96,34 @@ test('น้องที่มากับการ์ดเปล่าเป�
     const mine = { ...old, ...touched } as Sticker;
     assert.deepEqual(followPet([mine], [now]), [mine], JSON.stringify(touched));
   }
+});
+
+const BLANK = FACTS.map((kind): Sticker => ({ ...middle, id: kind, kind, on: kind !== 'stack' }));
+const find = (list: Sticker[], id: string) => list.find((s) => s.id === id)!;
+
+test('แบบเส้นวนครบทุกแบบแล้วกลับมาเหมือนไม่เคยแตะ', () => {
+  const route = find(BLANK, 'route');
+  const seen: Sticker[] = [route];
+  for (let i = 0; i <= LINES.length; i++) seen.push(nextLine(seen.at(-1)!));
+  assert.deepEqual(seen.map((s) => 'line' in s && s.line), [false, ...LINES, false]);
+  assert.deepEqual(seen.at(-1), route, 'ไม่มีฟิลด์ line ค้าง ไม่งั้นแบบของฉันจะขึ้นว่าแก้แล้ว');
+  assert.deepEqual({ ...nextLine({ ...route, x: 0.2, size: 1.5, turn: 30 }), line: undefined }, { ...route, x: 0.2, size: 1.5, turn: 30, line: undefined }, 'ที่วาง ขนาด และมุมคงเดิม');
+  const dog: Sticker = { ...middle, id: 'pet', kind: 'pet', pet: 'snow', face: 'sad' };
+  assert.equal(nextLine(dog), dog);
+});
+
+test('อ่านแบบเส้นกลับมาได้ ค่าเสียกลายเป็นแบบแรกสุดโดยที่วางยังอยู่ และชิ้นอื่นไม่มีฟิลด์นี้', () => {
+  const back = (change: object, id = 'route') => find(readStickers(JSON.parse(JSON.stringify(BLANK.map((s) => (s.id === id ? { ...s, x: 0.2, ...change } : s)))), BLANK, []), id);
+  for (const line of LINES) assert.deepEqual(back({ line }), { ...find(BLANK, 'route'), x: 0.2, line });
+  for (const line of ['rainbow', '', 0, null, {}, ['neon']]) assert.deepEqual(back({ line }), { ...find(BLANK, 'route'), x: 0.2 }, JSON.stringify(line));
+  assert.deepEqual(back({ line: 'neon' }, 'distance'), { ...find(BLANK, 'distance'), x: 0.2 });
+});
+
+test('การ์ดที่เก็บไว้ก่อนมี stack ได้ stack ปิดอยู่ท้ายสุด ของเดิมไม่ขยับ', () => {
+  const old = BLANK.filter(({ id }) => id !== 'stack').map((s) => ({ ...s, x: 0.3 }));
+  assert.deepEqual(readStickers(old, BLANK, []), [...old, find(BLANK, 'stack')]);
+  for (const missing of [['stack'], ['medal', 'stack']]) assert.deepEqual(readStickers(BLANK.filter(({ id }) => !missing.includes(id)), BLANK, []), BLANK, 'การ์ดเปล่าของรุ่นก่อนยังเป็นการ์ดเปล่า');
+  // รุ่นแรกสุดเก็บเป็น { ชื่อ: ที่วาง }
+  const first = readStickers({ route: { on: true, x: 0.1, y: 0.9 }, pace: { on: false, x: 0, y: 0 } }, BLANK, []);
+  assert.deepEqual([find(first, 'route'), find(first, 'stack')], [{ ...find(BLANK, 'route'), x: 0.1, y: 0.9 }, find(BLANK, 'stack')]);
 });

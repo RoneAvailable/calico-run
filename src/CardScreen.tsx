@@ -49,7 +49,7 @@ import { COLUMN, useLayout } from './layout';
 import { addMine, countUse, dropMine, editMine, EMPTY, newId, ratingText, sameLayout, type Change, type Layout, type Library } from './library';
 import { Loading } from './Loading';
 import { log } from './log';
-import { loadFontsIn } from './offlineFiles';
+import { loadFontsIn, scaleGlow } from './offlineFiles';
 import { MoodFace } from './MoodFace';
 import { mood, pet, READY, sound } from './pets';
 import { petSticker } from './petStickers';
@@ -65,6 +65,7 @@ import {
   follow,
   followPet,
   MOST,
+  nextLine,
   nextTurn,
   reshape,
   resized,
@@ -78,12 +79,12 @@ import {
 } from './stickers';
 import { StickerTray } from './StickerTray';
 import { TemplatePicker, type Item } from './TemplatePicker';
-import { hasRoute, TEMPLATES, templatesFor } from './templates';
+import { SEE_THROUGH, TEMPLATES, templatesFor } from './templates';
 import { color, font } from './theme';
-import { formatKm, type Run } from './track';
+import { formatKm, hasRoute, type Run } from './track';
 
 type Note = { text: string; settings?: true; keep?(): void };
-type Kind = 'รูป' | 'วิดีโอ';
+type Kind = 'รูป' | 'วิดีโอ' | 'สติกเกอร์';
 
 const WEB = Platform.OS === 'web';
 const ANDROID = WEB && device.system === 'android';
@@ -120,6 +121,7 @@ const FACT_LABELS: Record<Fact, string> = {
   place: 'สถานที่ 📍',
   time: 'เวลา ⏱️',
   pace: 'เพซ 💨',
+  stack: 'ระยะ เพซ เวลา 🤍',
   date: 'วันที่ 📅',
   clock: 'เวลาเริ่ม 🕕',
   temp: 'อุณหภูมิ 🌡️',
@@ -161,8 +163,32 @@ const late = <T,>(part: Promise<T>) =>
 
 const REASONS: { [name: string]: string | undefined } = {
   PartMissing: 'โหลดตัวทำรูปไม่ได้ เช็กเน็ต ปิดแอปแล้วเปิดใหม่นะ รอบวิ่งเก็บไว้แล้ว',
+  NothingLeft: 'บนการ์ดยังไม่มีอะไรให้คัดลอก แปะสักชิ้นก่อนนะ',
   PageHidden: 'สลับไปแอปอื่นตอนทำวิดีโอไม่ได้นะ เปิดหน้านี้ค้างไว้แล้วลองใหม่',
 };
+
+// สติกเกอร์ยังใช้ไม่ได้จนกว่าจะเอาไปวาง จึงบอกขั้นต่อไปเสมอ
+const PASTE_FILE = 'ในสตอรี่แตะสติกเกอร์รูปภาพ แล้วเลือกรูปนี้มาวางได้เลย';
+
+/** ตัดขอบใสรอบภาพทิ้ง ไม่เหลืออะไรเลยได้ null */
+function trimmed(drawn: HTMLCanvasElement) {
+  const { width, height } = drawn;
+  const { data } = drawn.getContext('2d')!.getImageData(0, 0, width, height);
+  let [left, top, right, bottom] = [width, height, -1, -1];
+  for (let i = 3, at = 0; i < data.length; i += 4, at++) {
+    if (data[i] < 8) continue; // เงาจาง ๆ มองไม่เห็นไม่นับ
+    const x = at % width;
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (top === height) top = (at - x) / width;
+    bottom = (at - x) / width;
+  }
+  if (right < 0) return null;
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, { width: right - left + 1, height: bottom - top + 1 });
+  canvas.getContext('2d')!.drawImage(drawn, -left, -top);
+  return canvas;
+}
 
 function Button({ label, emoji, onPress, disabled, look, small }: {
   label: string;
@@ -334,7 +360,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
   const earlier = useRef<string | null>(null); // ชิ้นที่เลือกอยู่ก่อนนิ้วแรกลง
   const seen = useRef<Sticker[]>([]); // ชิ้นที่เห็นบนการ์ดตอนนี้
 
-  const making = busy === 'รูป' || busy === 'วิดีโอ';
+  const making = busy !== null && busy !== 'รอ';
   const live = { ...useLayout(), insets: useSafeAreaInsets() };
   const held = useRef(live);
   // สลับโครงแล้วการ์ดถูกสร้างใหม่ทั้งใบ หมุนจอตอนนิ้วยังแตะหรือกำลังทำไฟล์จึงรอให้เสร็จก่อน
@@ -756,15 +782,40 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
   }
 
   // captureRef บนเว็บวาดเท่าขนาดบนจอแล้วขยาย รูปจะเบลอ จึงสั่งวาดที่ 1080 เอง
-  async function captureWeb() {
+  async function drawWeb(clear?: true) {
     const { default: html2canvas } = await late(import('html2canvas-pro'));
-    const drawn = await html2canvas(card.current as unknown as HTMLElement, { scale: 1080 / cardWidth, logging: false, onclone: loadFontsIn });
+    const scale = 1080 / cardWidth;
+    return html2canvas(card.current as unknown as HTMLElement, {
+      scale,
+      logging: false,
+      ...(clear && { backgroundColor: null }),
+      onclone: async (page, copy) => {
+        if (clear) {
+          copy.style.backgroundColor = 'transparent';
+          for (const back of copy.querySelectorAll<HTMLElement>('[data-motion=photo], [data-motion=still]')) back.style.visibility = 'hidden';
+        }
+        await loadFontsIn(page);
+        scaleGlow(copy, scale);
+      },
+    });
+  }
+
+  async function captureWeb() {
+    const drawn = await drawWeb();
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
     canvas.height = format.height;
     canvas.getContext('2d')!.drawImage(drawn, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.95));
     return new File([blob!], `${fileName}.jpg`, { type: 'image/jpeg' });
+  }
+
+  /** เส้นทาง ตัวเลข และสติกเกอร์บนพื้นใส ไม่มีรูปถ่ายกับฉากหลัง */
+  async function captureClear() {
+    const canvas = trimmed(await drawWeb(true));
+    if (!canvas) throw Object.assign(new Error('การ์ดว่าง'), { name: 'NothingLeft' });
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+    return new File([blob!], `${fileName}.png`, { type: 'image/png' });
   }
 
   async function film() {
@@ -796,7 +847,8 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
 
   function putDown(kind: Kind, file: File): Note {
     download(file);
-    return { text: ANDROID ? `เก็บ${kind}ลงเครื่องแล้ว ${mood.love} อยู่ในโฟลเดอร์ดาวน์โหลด เปิดดูในแกลเลอรีหรือ Google Photos ได้เลย` : `ดาวน์โหลด${kind}แล้ว ${mood.love}` };
+    const next = kind === 'สติกเกอร์' ? ` ${PASTE_FILE}` : ANDROID ? ' เปิดดูในแกลเลอรีหรือ Google Photos ได้เลย' : '';
+    return { text: `${ANDROID ? `เก็บ${kind}ลงเครื่องแล้ว ${mood.love} อยู่ในโฟลเดอร์ดาวน์โหลด` : `ดาวน์โหลด${kind}แล้ว ${mood.love}`}${next}` };
   }
 
   /** แผ่นแชร์ของ Android ไม่มีปุ่มบันทึกรูปเหมือน iPhone ปิดแผ่นแล้วจึงถามให้ */
@@ -817,25 +869,47 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
       const ready = made?.kind === kind;
       const file = ready ? made.file : await timed(kind, work);
       if (!card.current) return; // กดกลับไประหว่างรอ
-      setBusy('รอ');
-      if (!navigator.canShare?.({ files: [file] })) {
-        used();
-        return putDown(kind, file);
-      }
-      try {
-        await navigator.share({ files: [file] });
-        used();
-        return offerKeep(kind, file, true);
-      } catch (error) {
-        const { name } = error as Error;
-        if (name === 'AbortError') return offerKeep(kind, file, false); // ผู้ใช้ปิดหน้าต่างแชร์เอง
-        // Safari เปิดหน้าต่างแชร์ให้เฉพาะตอนเพิ่งแตะ ถ้าทำไฟล์นานเกินต้องให้แตะใหม่
-        if (name !== 'NotAllowedError' || ready) throw error;
-        log('แชร์ต้องแตะอีกครั้ง', error);
-        if (version === edits.current) setMade({ kind, file }); // แก้การ์ดระหว่างทำรูป ให้ทำใหม่รอบหน้า
-        return { text: kind === 'รูป' ? `รูปพร้อมแล้ว ${mood.love} แตะปุ่มอีกครั้งเพื่อบันทึกหรือแชร์` : `วิดีโอพร้อมแล้ว ${mood.love} แตะ "แชร์วิดีโอ" เพื่อบันทึกหรือแชร์` };
-      }
+      return handOver(kind, file, version, ready);
     }, `ทำ${kind}ไม่ได้ ลองอีกครั้ง`);
+
+  /** ส่งไฟล์ให้หน้าต่างแชร์ของเครื่อง เครื่องไหนแชร์ไฟล์ไม่ได้ก็ดาวน์โหลดแทน */
+  async function handOver(kind: Kind, file: File, version: number, again: boolean): Promise<Note | void> {
+    setBusy('รอ');
+    if (!navigator.canShare?.({ files: [file] })) {
+      used();
+      return putDown(kind, file);
+    }
+    try {
+      await navigator.share({ files: [file] });
+      used();
+      return offerKeep(kind, file, true) ?? (kind === 'สติกเกอร์' ? { text: `ถ้าบันทึกภาพไว้ ${PASTE_FILE}` } : undefined);
+    } catch (error) {
+      const { name } = error as Error;
+      if (name === 'AbortError') return offerKeep(kind, file, false); // ผู้ใช้ปิดหน้าต่างแชร์เอง
+      // Safari เปิดหน้าต่างแชร์ให้เฉพาะตอนเพิ่งแตะ ถ้าทำไฟล์นานเกินต้องให้แตะใหม่
+      if (name !== 'NotAllowedError' || again) throw error;
+      log('แชร์ต้องแตะอีกครั้ง', error);
+      if (version === edits.current) setMade({ kind, file }); // แก้การ์ดระหว่างทำรูป ให้ทำใหม่รอบหน้า
+      return { text: kind === 'รูป' ? `รูปพร้อมแล้ว ${mood.love} แตะปุ่มอีกครั้งเพื่อบันทึกหรือแชร์` : `${kind}พร้อมแล้ว ${mood.love} แตะ "แชร์${kind}" เพื่อบันทึกหรือแชร์` };
+    }
+  }
+
+  const copySticker = () =>
+    attempt('สติกเกอร์', async () => {
+      const version = edits.current;
+      if (made?.kind === 'สติกเกอร์') return handOver('สติกเกอร์', made.file, version, true); // คัดลอกไม่ได้ไปแล้วรอบหนึ่ง
+      const file = timed('สติกเกอร์', captureClear);
+      try {
+        // Safari ให้เขียนคลิปบอร์ดเฉพาะตอนเพิ่งแตะ จึงเขียนทันทีแล้วให้รูปตามไปทีหลัง ห้ามมี await ก่อนบรรทัดนี้
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': file })]);
+        used();
+        return { text: `คัดลอกแล้ว ${mood.love} เปิดสตอรี่ใน Instagram ใส่รูปหรือคลิป แตะ Aa แล้วกดค้างเลือกวาง` };
+      } catch (error) {
+        const ready = await file; // ทำรูปไม่สำเร็จเองก็จบตรงนี้
+        log('คัดลอกสติกเกอร์ไม่ได้ ส่งเป็นไฟล์แทน', error);
+        if (card.current) return handOver('สติกเกอร์', ready, version, false);
+      }
+    }, 'ทำสติกเกอร์ไม่ได้ ลองอีกครั้ง');
 
   const at = photo && box && fit(photo, box, framing);
   const locked = busy !== null || loading || asking;
@@ -945,6 +1019,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         <Tool label="เล็กลง" emoji="➖" onPress={() => own((s) => ({ size: resized(s.size, 1 / 1.2) }))} />
         <Tool label="ใหญ่ขึ้น" emoji="➕" onPress={() => own((s) => ({ size: resized(s.size, 1.2) }))} />
         <Tool label="หมุน" emoji="🔄" onPress={() => own((s) => ({ turn: nextTurn(s.turn) }))} />
+        {sticker.kind === 'route' && <Tool label="แบบเส้น" emoji="🎨" onPress={() => change(id, nextLine)} />}
         <Tool label="บนสุด" emoji="🔝" onPress={() => setStickers((old) => [...old.filter((s) => s.id !== id), ...old.filter((s) => s.id === id)])} />
         {sticker.kind === 'pet' && <Tool label="สีหน้า" emoji={mood.laugh} onPress={nextFace} />}
         <Tool label="เอาออก" emoji="🗑️" onPress={() => ('on' in sticker ? showFact(sticker.kind, false) : setStickers((old) => old.filter((s) => s.id !== id)))} />
@@ -1017,7 +1092,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
           {picked && <View style={[pose(picked, cardBox), boxes.current[picked.id], styles.frame, { borderWidth: 2 / shrink / picked.size, outlineWidth: 2 / shrink / picked.size }]} />}
         </View>
         {/* ปฏิทินที่ตั้งชื่อยาวไม่เหลือที่ให้ปุ่มนี้ ยังใส่รูปได้จากปุ่มใต้การ์ด */}
-        {!photo && !(decorating && (picked || !untouched)) && !(template.period && title) && (
+        {!photo && !template.whole && !(decorating && (picked || !untouched)) && !(template.period && title) && (
           // แบบจัดเองต้องเหลือที่ให้ลากสติกเกอร์ ปุ่มจึงเท่าตัวหนังสือ เริ่มจัดแล้วต้องหายไป ชิ้นที่ลากมาตรงนี้จะได้หยิบคืนได้
           <Pressable accessibilityRole="button" accessibilityLabel={period ? 'ใส่รูป' : 'ใส่รูปของวันนี้'} disabled={busy !== null} onPress={pickPhoto} style={decorating ? [styles.hintSmall, records.length > 0 && { top: '30%' }] : template.period ? styles.hintTop : styles.hint}>
             <Text style={[styles.hintText, (short || width < 375) && styles.hintTight]}>{decorating ? 'ใส่รูป 📸' : period ? 'แตะใส่รูป 📸' : 'แตะใส่รูปวันนี้ 📸'}</Text>
@@ -1073,6 +1148,14 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
             {decorating && !pasting && <Button look="soft" label="แปะน้อง" emoji={mood.face} onPress={() => setPasting(true)} disabled={busy !== null} small />}
           </View>
           {picker}
+          {WEB && SEE_THROUGH.includes(template.name) && (
+            <View style={styles.group}>
+              <View style={styles.row}>
+                <Button look="soft" label={made?.kind === 'สติกเกอร์' ? 'แชร์สติกเกอร์' : 'คัดลอกเป็นสติกเกอร์'} emoji={made?.kind === 'สติกเกอร์' ? '💌' : '📋'} onPress={copySticker} disabled={locked} />
+              </View>
+              <Text style={[styles.small, styles.tip]}>{`ได้${hasRoute(run) ? 'เส้นทาง' : pet.name}กับตัวเลขพื้นใส ไว้วางในสตอรี่`}</Text>
+            </View>
+          )}
         </View>
 
         {facts.length > 0 && (
@@ -1197,7 +1280,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
 
       <View style={styles.footer}>
         {asking && <Loading label={`${pet.name}กำลังถามอากาศ`} />}
-        {making && <Loading label={recording ? `${pet.name}กำลังทำวิดีโอ เปิดหน้านี้ค้างไว้นะ` : `${pet.name}กำลังทำรูป`} />}
+        {making && <Loading label={recording ? `${pet.name}กำลังทำวิดีโอ เปิดหน้านี้ค้างไว้นะ` : `${pet.name}กำลังทำ${busy}`} />}
         {note && (
           <View role="alert" style={[styles.note, styles.column, note.keep && styles.noteRow]}>
             <Text style={styles.noteText}>{note.text}</Text>

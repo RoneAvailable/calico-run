@@ -21,7 +21,9 @@ export const STICKERS: Sticker[] = [
   fact('date', 0.94, 0.91),
   fact('clock', 0.08, 0.32),
   fact('temp', 0.08, 0.405),
-  MEDAL, // ท้ายสุดเสมอ การ์ดที่เก็บไว้ก่อนมีตราได้ตรามาต่อท้าย จะได้ยังเหมือนการ์ดเปล่า
+  // สองอันท้ายเรียงตามที่เพิ่มเข้ามา และค่าเท่ากับที่ readStickers เติมให้การ์ดเก่า การ์ดเก่าจะได้ไม่ดูเหมือนถูกแก้ ของใหม่ต่อท้ายเสมอ
+  MEDAL,
+  { ...fact('stack', 0.5, 0.5), on: false } as Sticker,
 ];
 
 export type Pasted = { stickers: Sticker[]; cutouts: Cutout[] };

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { SHOW } from './cardDetails.ts';
 import * as lib from './library.ts';
 import type { Library, Mine } from './library.ts';
-import { FACTS, MEDAL, type Sticker } from './stickers.ts';
+import { FACTS, LINES, MEDAL, nextLine, type Sticker } from './stickers.ts';
 
 const stickers = FACTS.map((kind): Sticker => ({ id: kind, x: 0.2, y: 0.3, size: 1, turn: 0, kind, on: kind !== 'pace' }));
 const mine = (id: string, name: string): Mine => ({ id: `mine:${id}`, name, stickers, show: SHOW });
@@ -25,7 +25,8 @@ test('หมวด: ล่าสุดเรียงตามเวลา ใ�
   assert.equal(group('ของฉัน'), 'วิ่งเช้า กับน้อง,Night Run');
   assert.equal(group('สติกเกอร์'), 'จัดเอง,วิ่งเช้า กับน้อง,Night Run');
   assert.equal(group('รถไฟ'), 'ตั๋วรถไฟ,ป้ายสถานี,หนังสือพิมพ์,โปสการ์ด');
-  assert.equal(group('เรียบ'), 'สามสี,โพลารอยด์,เส้นทาง,เรียบ');
+  assert.equal(group('เรียบ'), 'สามสี,โพลารอยด์,เรียบ');
+  assert.equal(group('เส้นทาง'), 'เส้นทาง');
   assert.equal(group('ทั้งหมด'), names(items));
   assert.equal(group('ล่าสุด', lib.EMPTY) + group('ใช้บ่อย', lib.EMPTY), '');
 });
@@ -42,6 +43,15 @@ test('ค้นได้ทั้งไทยและอังกฤษ ไม�
   assert.equal(find('รถไฟ'), 'ตั๋วรถไฟ,ป้ายสถานี,หนังสือพิมพ์,โปสการ์ด');
   assert.equal(find('ไม่มีแบบนี้'), '');
   assert.equal(names(lib.search([{ key: 'mine:c', name: 'น้ำตก' }], 'น\u0e49\u0e4d\u0e32ตก')), 'น้ำตก', 'สระอำพิมพ์สองแบบ');
+});
+
+test('แบบของสะสมอยู่หมวดของตัวเอง ค้นเจอด้วยคำอังกฤษ', () => {
+  const paper = ['ใบเสร็จ', 'เครื่องเล่นเพลง', 'สมุดภาพ', 'ป้ายเลขวิ่ง'].map((name) => ({ key: name, name }));
+  const all = [...items, ...paper];
+  assert.ok(lib.GROUPS.includes('ของสะสม'));
+  assert.equal(names(lib.inGroup(all, 'ของสะสม', library)), names(paper));
+  for (const other of ['รถไฟ', 'เรียบ', 'สติกเกอร์']) assert.equal(names(lib.inGroup(all, other, library)), names(lib.inGroup(items, other, library)), other);
+  for (const [text, name] of [['Receipt', 'ใบเสร็จ'], ['music', 'เครื่องเล่นเพลง'], ['diary', 'สมุดภาพ'], ['BIB', 'ป้ายเลขวิ่ง']]) assert.equal(names(lib.search(all, text)), name);
 });
 
 test('เรียงตามดาวหรือที่ใช้ล่าสุด ที่ไม่มีอยู่ท้ายและคงลำดับเดิม', () => {
@@ -75,6 +85,29 @@ test('ขยับแล้วรู้ว่าต่างจากแบบ �
   assert.ok(!lib.sameLayout({ stickers, show: SHOW }, { stickers: [...rest, first], show: SHOW }));
   assert.ok(!lib.sameLayout({ stickers, show: SHOW }, { stickers: [{ ...first, x: 0.21 }, ...rest], show: SHOW }));
   assert.ok(!lib.sameLayout({ stickers, show: SHOW }, { stickers, show: { ...SHOW, clock: true } }));
+});
+
+test('แบบเส้นทางใหม่อยู่หมวดเดียวกัน ค้นได้ทั้งไทยและอังกฤษ และไม่โผล่ในหมวดอื่น', () => {
+  const routes = ['เส้นทาง', 'เส้นใส', 'นีออน', 'รอยเท้า', 'แถบข้อมูล'];
+  const all = [...NAMES, ...routes.slice(1)].map((name) => ({ key: name, name }));
+  assert.ok(lib.GROUPS.includes('เส้นทาง'));
+  assert.equal(names(lib.inGroup(all, 'เส้นทาง', lib.EMPTY)), routes.join());
+  assert.equal(names(lib.inGroup(all, 'เรียบ', lib.EMPTY)), 'สามสี,โพลารอยด์,เรียบ');
+  const find = (text: string) => names(lib.search(all, text));
+  assert.deepEqual([find('route'), find('เส้นทาง')], [routes.join(), routes.join()]);
+  assert.deepEqual(['neon', 'PAW', 'stats', 'transparent', 'รอย เท้า'].map(find), ['นีออน', 'รอยเท้า', 'แถบข้อมูล', 'เส้นใส', 'รอยเท้า']);
+});
+
+test('แบบของฉันจากก่อนมี stack กับแบบเส้น อ่านแล้วไม่ขึ้นว่าแก้ เปลี่ยนแบบเส้นแล้วขึ้น วนกลับแล้วหาย', () => {
+  const old = { ...mine('old', 'เก่า'), stickers: stickers.filter(({ id }) => id !== 'stack') };
+  const kept = read({ ...lib.EMPTY, mine: [old] }).mine[0];
+  const again = read(JSON.parse(JSON.stringify({ ...lib.EMPTY, mine: [kept] }))).mine[0];
+  assert.deepEqual(kept.stickers.at(-1), { id: 'stack', kind: 'stack', on: false, x: 0.5, y: 0.5, size: 1, turn: 0 });
+  assert.ok(lib.sameLayout(kept, again));
+  let now = kept.stickers;
+  const step = () => (now = now.map((s) => (s.id === 'route' ? nextLine(s) : s)));
+  for (const line of LINES) assert.ok(!lib.sameLayout(kept, { ...kept, stickers: step() }), line);
+  assert.ok(lib.sameLayout(kept, { ...kept, stickers: step() }));
 });
 
 test('เก็บแล้วอ่านกลับได้เหมือนเดิม', () => assert.deepEqual(read(JSON.parse(JSON.stringify(library))), library));

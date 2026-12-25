@@ -1,5 +1,5 @@
 import type { Motion } from './motion';
-import { loadFontsIn } from './offlineFiles';
+import { loadFontsIn, scaleGlow } from './offlineFiles';
 
 // เว็บเท่านั้น ห้าม import จากโค้ดที่รันบนเครื่องจริง
 // ถ่ายการ์ดแยกทีละชิ้นด้วย html2canvas แล้วเล่นทับกันบน stage ระหว่างที่ MediaRecorder อัดอยู่
@@ -16,6 +16,7 @@ type Piece = {
   y: number;
   art?: HTMLCanvasElement;
   live?: Live; // วาดแทน art จนกว่าจะเล่นจบ
+  veil?: HTMLCanvasElement; // ที่พักภาพของ live
   tilt?: (ctx: CanvasRenderingContext2D) => void; // หมุนและย่อขยายกลับให้เหมือนบนการ์ด
   children: Piece[];
 };
@@ -37,11 +38,13 @@ const PLAN: Record<Motion, { from: number; takes: number }> = {
   drop: { from: 400, takes: 1000 },
   count: { from: 900, takes: 1700 },
   route: { from: 900, takes: 2300 },
+  trail: { from: 900, takes: 2300 },
   pop: { from: 1000, takes: 450 },
+  land: { from: LANDED - 450, takes: 450 }, // หมุดปลายทาง โผล่ตอนเส้นลากมาถึง
   fade: { from: 1300, takes: 600 },
 };
 
-const ENTERS: Motion[] = ['rise', 'drop', 'pop', 'fade']; // ยังไม่เห็นจนกว่าจะถึงคิว
+const ENTERS: Motion[] = ['rise', 'drop', 'pop', 'land', 'fade']; // ยังไม่เห็นจนกว่าจะถึงคิว
 
 const clamp = (p: number) => Math.min(1, Math.max(0, p));
 const easeOut = (p: number) => 1 - (1 - p) ** 3;
@@ -134,6 +137,7 @@ async function capture(el: Element, card: HTMLElement, home: DOMRect, scale: num
     // ชิ้นที่ไม่ลอยต้องซ่อนแทนการตัดทิ้ง ไม่งั้นชิ้นข้าง ๆ เลื่อนมาแทนที่
     onclone: async (page, copy) => {
       await loadFontsIn(page);
+      scaleGlow(copy, scale);
       for (const tagged of copy.querySelectorAll<HTMLElement>('[data-motion]')) tagged.style.visibility = 'hidden';
     },
   });
@@ -163,7 +167,7 @@ function growFrom(ctx: CanvasRenderingContext2D, x: number, y: number, size: num
 
 /** นับจาก 0.00 ถึงค่าจริง คืน undefined ถ้าในชิ้นนี้ไม่มีตัวเลข */
 function countUp(el: Element, home: DOMRect, scale: number): Live | undefined {
-  const texts: { text: string; x: number; y: number; font: string; tint: string }[] = [];
+  const texts: { text: string; x: number; y: number; font: string; tint: string; glow: RegExpMatchArray[]; edge: string; wide: number }[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
@@ -177,6 +181,9 @@ function countUp(el: Element, home: DOMRect, scale: number): Live | undefined {
       y: top - home.top,
       font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
       tint: s.color,
+      glow: [...s.textShadow.matchAll(/([a-z]+\([^)]+\)) ([-\d.]+)px ([-\d.]+)px ([\d.]+)px/g)],
+      edge: s.webkitTextStrokeColor,
+      wide: parseFloat(s.webkitTextStrokeWidth),
     });
   }
   const main = texts.find(({ text }) => /\d/.test(text));
@@ -189,17 +196,33 @@ function countUp(el: Element, home: DOMRect, scale: number): Live | undefined {
       ctx.font = item.font;
       ctx.fillStyle = item.tint;
       const now = (Number(digits) * easeOut(p)).toFixed(decimals);
-      ctx.fillText(
-        item === main ? item.text.replace(digits, now) : item.text,
-        item.x,
-        item.y + ctx.measureText('0').fontBoundingBoxAscent,
-      );
+      const text = item === main ? item.text.replace(digits, now) : item.text;
+      const y = item.y + ctx.measureText('0').fontBoundingBoxAscent;
+      if (item.wide) {
+        ctx.strokeStyle = item.edge;
+        ctx.lineWidth = item.wide;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(text, item.x, y);
+      }
+      // เงาของ canvas ไม่ขยายตาม ctx.scale
+      for (const [, tint, right, down, blur] of item.glow) {
+        ctx.shadowColor = tint;
+        ctx.shadowOffsetX = Number(right) * scale;
+        ctx.shadowOffsetY = Number(down) * scale;
+        ctx.shadowBlur = Number(blur) * scale;
+        ctx.fillText(text, item.x, y);
+      }
+      ctx.shadowColor = 'transparent';
+      ctx.fillText(text, item.x, y);
     }
   };
 }
 
-/** ลากเส้นทางจากต้นถึงปลาย คืน undefined ถ้าชิ้นนี้ไม่มีเส้น (รอบที่ไม่มี GPS) */
-function drawRoute(el: Element, home: DOMRect, scale: number): Live | undefined {
+/**
+ * ลากเส้นทางจากต้นถึงปลาย คืน undefined ถ้าชิ้นนี้ไม่มีเส้น (รอบที่ไม่มี GPS)
+ * ส่ง shot มาคือเผยภาพที่ถ่ายไว้ตามแนวเส้นแรกแทนการลากสด ใช้กับเส้นประ รอยเท้า และแสงนีออน
+ */
+function drawRoute(el: Element, home: DOMRect, scale: number, shot?: { x: number; y: number; art: HTMLCanvasElement; veil: HTMLCanvasElement }): Live | undefined {
   const svg = el.matches('svg') ? el : el.querySelector('svg');
   const paths = svg?.querySelectorAll('path');
   if (!svg || !paths?.length) return undefined;
@@ -220,7 +243,7 @@ function drawRoute(el: Element, home: DOMRect, scale: number): Live | undefined 
     };
   };
 
-  const lines = [...paths].map((path) => {
+  const lines = [...paths].slice(0, shot ? 1 : undefined).map((path) => {
     // กดพักหนึ่งครั้งได้ M ใหม่หนึ่งตัว ต้องลากทีละช่วง เพราะเส้นประเริ่มนับใหม่ทุกช่วง
     const parts = path.getAttribute('d')!.split(/(?=M)/).map((d) => {
       const part = path.cloneNode() as SVGPathElement;
@@ -236,19 +259,39 @@ function drawRoute(el: Element, home: DOMRect, scale: number): Live | undefined 
     r: circle.r.baseVal.value,
   }));
 
-  return (ctx, p) => {
-    for (const { pen, parts, total } of lines) {
-      ctx.save();
-      pen(ctx);
-      let left = total * smooth(clamp(p / ARRIVE));
-      for (const { line, length } of parts) {
-        if (left <= 0) break;
-        ctx.setLineDash([left, total]);
-        ctx.stroke(line);
-        left -= length;
-      }
-      ctx.restore();
+  const trace = (ctx: CanvasRenderingContext2D, { pen, parts, total }: (typeof lines)[number], p: number, tint?: string) => {
+    ctx.save();
+    pen(ctx);
+    if (tint) ctx.strokeStyle = tint;
+    let left = total * smooth(clamp(p));
+    for (const { line, length } of parts) {
+      if (left <= 0) break;
+      ctx.setLineDash([left, total]);
+      ctx.stroke(line);
+      left -= length;
     }
+    ctx.restore();
+  };
+
+  if (shot) {
+    const { x, y, art, veil } = shot;
+    Object.assign(veil, { width: art.width, height: art.height });
+    const mask = veil.getContext('2d')!;
+    return (ctx, p) => {
+      mask.globalCompositeOperation = 'source-over';
+      mask.clearRect(0, 0, veil.width, veil.height);
+      mask.save();
+      mask.translate(-x, -y);
+      trace(mask, lines[0], p, '#000');
+      mask.restore();
+      mask.globalCompositeOperation = 'source-in';
+      mask.drawImage(art, 0, 0);
+      ctx.drawImage(veil, x, y);
+    };
+  }
+
+  return (ctx, p) => {
+    for (const line of lines) trace(ctx, line, p / ARRIVE);
     marks.forEach(({ pen, x, y, r }, i) => {
       const last = i === marks.length - 1;
       ctx.save();
@@ -290,10 +333,12 @@ async function buildPiece(el: Element, kind: Motion, order: number, total: numbe
   const scale = Math.min(SHARPEST, wanted);
   const shot = await capture(el, card, home, scale);
   let live: Live | undefined;
+  let veil: HTMLCanvasElement | undefined;
   if (kind === 'photo' && shot.art) live = zoomPhoto(el, home, scale, shot.x, shot.y, shot.art);
   if (kind === 'count') live = countUp(el, home, scale);
   if (kind === 'route') live = drawRoute(el, home, scale);
-  if (!live && (kind === 'count' || kind === 'route')) kind = 'fade';
+  if (kind === 'trail' && shot.art) live = drawRoute(el, home, scale, { ...shot, art: shot.art, veil: (veil = document.createElement('canvas')) });
+  if (!live && (kind === 'count' || kind === 'route' || kind === 'trail')) kind = 'fade';
   const { from, takes } = PLAN[kind];
   const gap = Math.min(120, (LANDED - from - takes) / Math.max(1, total - 1));
   // ลูกที่ซ้อนข้างในถูกวาดต่อจากแม่ จึงเอียงแค่ชิ้นนอกสุดของสติกเกอร์
@@ -306,7 +351,7 @@ async function buildPiece(el: Element, kind: Motion, order: number, total: numbe
           ctx.translate(-pose.x * scale, -pose.y * scale);
         }
       : undefined;
-  return { ...shot, kind, live, tilt, from: from + order * gap, takes, children: [] };
+  return { ...shot, kind, live, veil, tilt, from: from + order * gap, takes, children: [] };
 }
 
 function paint(ctx: CanvasRenderingContext2D, piece: Piece, t: number) {
@@ -320,7 +365,7 @@ function paint(ctx: CanvasRenderingContext2D, piece: Piece, t: number) {
   if (p < 1) {
     if (kind === 'rise') ctx.translate(0, (ctx.canvas.height - y) * (1 - easeOut(p)));
     if (kind === 'drop') ctx.translate(0, -bottom * (1 - bounce(p)));
-    if (kind === 'pop') growFrom(ctx, x + (art?.width ?? 0) / 2, (y + bottom) / 2, overshoot(p));
+    if (kind === 'pop' || kind === 'land') growFrom(ctx, x + (art?.width ?? 0) / 2, (y + bottom) / 2, overshoot(p));
     if (kind === 'fade') {
       ctx.globalAlpha *= p;
       ctx.translate(0, 40 * (1 - easeOut(p)));
@@ -410,6 +455,6 @@ export async function recordCard(shown: HTMLElement, stage: HTMLCanvasElement, h
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     recorder?.stream.getTracks().forEach((track) => track.stop());
     // Safari บน iPhone จำกัดหน่วยความจำของ canvas รวมทั้งหน้า
-    for (const { art } of pieces.values()) if (art) art.width = 0;
+    for (const { art, veil } of pieces.values()) for (const canvas of [art, veil]) if (canvas) canvas.width = 0;
   }
 }

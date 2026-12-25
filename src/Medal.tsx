@@ -45,8 +45,11 @@ export function Medal({ records, u, style }: { records: RecordKind[]; u: number;
   );
 }
 
-/** ตราที่มุมซ้ายบนของรูป แบบที่ใช้ต้องไม่มีหน้าน้อง ชื่อ หรือตัวเลขอยู่มุมนี้ สตอรี่เลื่อนลงให้พ้นแถบของแอป */
-export function CornerMedal({ records, width, height }: { records: RecordKind[]; width: number; height: number }) {
+/**
+ * ตราที่มุมซ้ายบนของรูป แบบที่ใช้ต้องไม่มีหน้าน้อง ชื่อ หรือตัวเลขอยู่มุมนี้ สตอรี่เลื่อนลงให้พ้นแถบของแอป
+ * narrow คือมีน้องตัวใหญ่อยู่กลางการ์ด เหลือที่แค่ริมซ้าย
+ */
+export function CornerMedal({ records, narrow, width, height }: { records: RecordKind[]; narrow?: boolean; width: number; height: number }) {
   const u = width / 1080;
-  return <Medal records={records} u={u} style={{ left: 56 * u, top: (height > width * 1.5 ? 270 : 40) * u }} />;
+  return <Medal records={records} u={narrow ? u * 0.75 : u} style={{ left: (narrow ? 16 : 56) * u, top: (height > width * 1.5 ? 270 : 40) * u }} />;
 }

@@ -36,5 +36,13 @@ export async function keepApp() {
   }
 }
 
+/** html2canvas ขยายทุกอย่างตาม scale ยกเว้นความฟุ้งของเงาตัวหนังสือ แสงนีออนในไฟล์จึงบางกว่าบนจอ คูณให้ในหน้าสำเนาก่อนวาด */
+export function scaleGlow(copy: HTMLElement, scale: number) {
+  // ตัวเลขที่นับในวิดีโอถูกถ่ายแยก เงาอยู่ที่ตัวมันเอง ไม่ใช่ที่ลูก
+  for (const el of [copy, ...copy.querySelectorAll<HTMLElement>('[style*="text-shadow"]')]) {
+    el.style.textShadow = el.style.textShadow.replace(/(px [-\d.]+px )([\d.]+)px/g, (_, offset, blur) => `${offset}${blur * scale}px`);
+  }
+}
+
 /** บางครั้ง Safari บอกว่าฟอนต์พร้อมทั้งที่ยังไม่เริ่มโหลด จึงสั่งโหลดในหน้าสำเนาเองก่อนวัดตัวหนังสือ */
 export const loadFontsIn = (page: Document) => Promise.all(Array.from(page.fonts, (face) => face.load()));

@@ -1,7 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { inline, letters, squeeze } from './cardDetails';
+import { headroom, inline, letters, squeeze } from './cardDetails';
 import { CornerMedal } from './Medal';
 import { motion } from './motion';
 import { Patch } from './Patches';
@@ -17,7 +17,7 @@ type CardProps = { run: Run; title: string; place: string; date: string; clock: 
 const FACE = 490;
 const PEEK = FACE * 0.63; // ใต้ตาแมวอยู่ที่ 63% ของไฟล์รูป ต่ำกว่านั้นป้ายบัง
 
-function Line({ children, size, face = font.textBold, tint = color.soot, lines = 1 }: {
+export function Line({ children, size, face = font.textBold, tint = color.soot, lines = 1 }: {
   children: string;
   size: number;
   face?: string;
@@ -29,7 +29,7 @@ function Line({ children, size, face = font.textBold, tint = color.soot, lines =
       allowFontScaling={false}
       numberOfLines={lines}
       style={[
-        { fontFamily: face, fontSize: size, lineHeight: size * (face === font.num ? 1.2 : 1.5), textAlign: 'center', color: tint },
+        { fontFamily: face, fontSize: size, lineHeight: size * (face === font.num ? 1.2 : 1.5), ...headroom(size), textAlign: 'center', color: tint },
         lines === 2 && ({ textWrap: 'balance' } as object),
       ]}
     >

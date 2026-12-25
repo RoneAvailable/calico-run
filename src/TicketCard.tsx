@@ -1,7 +1,7 @@
 import { memo, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { squeeze } from './cardDetails';
+import { headroom, squeeze } from './cardDetails';
 import { CornerMedal } from './Medal';
 import { motion } from './motion';
 import { Patch } from './Patches';
@@ -18,9 +18,13 @@ const ROW = 76;
 const STUB = 204; // หางตั๋วใต้รอยปรุ
 const THICK = 12; // ความหนาของกระดาษแข็งที่เห็นใต้ขอบ
 
-export function Ink({ children, size, face = font.textMed, tint = color.soot }: { children: string; size: number; face?: string; tint?: string }) {
+export function Ink({ children, size, face = font.textMed, tint = color.soot, lines = 1 }: { children: string; size: number; face?: string; tint?: string; lines?: 1 | 2 }) {
   return (
-    <Text allowFontScaling={false} numberOfLines={1} style={{ fontFamily: face, fontSize: size, lineHeight: size * 1.5, flexShrink: 1, color: tint }}>
+    <Text
+      allowFontScaling={false}
+      numberOfLines={lines}
+      style={[{ fontFamily: face, fontSize: size, lineHeight: size * 1.5, ...headroom(size), flexShrink: 1, color: tint }, lines === 2 && ({ textWrap: 'balance' } as object)]}
+    >
       {children}
     </Text>
   );

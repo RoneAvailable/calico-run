@@ -151,7 +151,7 @@ export function HomeScreen({
         <Patch index={1} size={150} />
       </View>
       {!beside && (
-        <View style={[styles.patch, { top: insets.top + 14, right: short ? 30 : 70 }]}>
+        <View style={[styles.patch, { top: insets.top + 14, right: short ? 8 : 70 }]}>
           <Patch index={2} size={34} />
         </View>
       )}

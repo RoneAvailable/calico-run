@@ -20,7 +20,7 @@ export type Named = { key: string; name: string };
 export type Order = 'stars' | 'recent';
 
 export const ALL = 'ทั้งหมด';
-export const GROUPS = [ALL, 'ล่าสุด', 'ใช้บ่อย', 'ของฉัน', 'สติกเกอร์', 'รถไฟ', 'เรียบ'];
+export const GROUPS = [ALL, 'ล่าสุด', 'ใช้บ่อย', 'ของฉัน', 'สติกเกอร์', 'เส้นทาง', 'รถไฟ', 'ของสะสม', 'เรียบ'];
 export const MOST_MINE = 30; // แบบละไม่เกินราว 7 KB รวมแล้วยังเหลือที่ให้รอบวิ่ง
 export const LONGEST_NAME = 24;
 export const LONGEST_NOTE = 200;
@@ -29,18 +29,42 @@ export const EMPTY: Library = { mine: [], ratings: {}, uses: {}, group: ALL };
 const MINE = 'mine:';
 const NO_NAME = 'แบบของฉัน';
 // แบบใหม่ที่ยังไม่อยู่ในนี้ได้หมวด "เรียบ" และค้นด้วยชื่อไทยได้อย่างเดียว
-const KINDS: { [name: string]: string | undefined } = { จัดเอง: 'สติกเกอร์', ตั๋วรถไฟ: 'รถไฟ', ป้ายสถานี: 'รถไฟ', หนังสือพิมพ์: 'รถไฟ', โปสการ์ด: 'รถไฟ', ปฏิทินรถไฟ: 'รถไฟ' };
+const KINDS: { [name: string]: string | undefined } = {
+  จัดเอง: 'สติกเกอร์',
+  เส้นทาง: 'เส้นทาง',
+  เส้นใส: 'เส้นทาง',
+  นีออน: 'เส้นทาง',
+  รอยเท้า: 'เส้นทาง',
+  แถบข้อมูล: 'เส้นทาง',
+  ตั๋วรถไฟ: 'รถไฟ',
+  ป้ายสถานี: 'รถไฟ',
+  หนังสือพิมพ์: 'รถไฟ',
+  โปสการ์ด: 'รถไฟ',
+  ปฏิทินรถไฟ: 'รถไฟ',
+  ใบเสร็จ: 'ของสะสม',
+  เครื่องเล่นเพลง: 'ของสะสม',
+  สมุดภาพ: 'ของสะสม',
+  ป้ายเลขวิ่ง: 'ของสะสม',
+};
 const ENGLISH: { [name: string]: string | undefined } = {
   จัดเอง: 'custom free sticker',
   สามสี: 'calico cat plain',
   โพลารอยด์: 'polaroid plain',
-  เส้นทาง: 'route map plain',
+  เส้นทาง: 'route map',
+  เส้นใส: 'route clear line white transparent story',
+  นีออน: 'route neon night glow light',
+  รอยเท้า: 'route paw footprint map trail picnic',
+  แถบข้อมูล: 'route data stats bar strip story',
   เรียบ: 'plain simple minimal',
   ตั๋วรถไฟ: 'train ticket',
   ป้ายสถานี: 'train station sign',
   หนังสือพิมพ์: 'newspaper news train',
   โปสการ์ด: 'postcard train',
   ปฏิทินรถไฟ: 'train calendar summary month year total',
+  ใบเสร็จ: 'receipt bill shop split paper',
+  เครื่องเล่นเพลง: 'music player song playlist',
+  สมุดภาพ: 'scrapbook diary journal photo route map tape paper',
+  ป้ายเลขวิ่ง: 'race bib number marathon event',
 };
 
 export const isMine = (key: string) => key.startsWith(MINE);

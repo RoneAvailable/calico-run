@@ -33,6 +33,10 @@ export type Run = {
   period?: Period; // มีเฉพาะการ์ดสรุป (periodRun ใน report.ts) ไม่ใช่รอบจริง
 };
 
+export const hasRoute = (run: Run) => run.points.length > 1 && run.distance > 0;
+
+type Dot = { x: number; y: number };
+
 const MAX_ACCURACY = 30; // เมตร
 // เมตร เลือกจากการจำลอง: 10 นับเกินเพราะ GPS แกว่ง 20 ขึ้นไปตัดโค้งจนนับขาด
 const MIN_STEP = 15;
@@ -135,7 +139,32 @@ export function routeShape(points: Point[], width: number, height: number, pad: 
   const d = points
     .map((p, i) => `${i === 0 || p.gap ? 'M' : 'L'}${at(i).x.toFixed(1)} ${at(i).y.toFixed(1)}`)
     .join('');
-  return { d, start: at(0), end: at(points.length - 1) };
+  const lines: Dot[][] = [];
+  points.forEach((p, i) => (i === 0 || p.gap ? lines.push([at(i)]) : lines.at(-1)!.push(at(i))));
+  return { d, lines, start: at(0), end: at(points.length - 1) };
+}
+
+/** จุดที่ห่างกัน gap ไปตามเส้น พร้อมทิศที่กำลังไปเป็นเรเดียน */
+export function stepsAlong(lines: Dot[][], gap: number) {
+  return lines.flatMap((line) => {
+    const steps = [line[0]];
+    let left = gap;
+    for (let i = 1; i < line.length; i++) {
+      const [a, b] = [line[i - 1], line[i]];
+      const long = Math.hypot(b.x - a.x, b.y - a.y);
+      let gone = 0;
+      for (; long - gone >= left; left = gap) {
+        gone += left;
+        steps.push({ x: a.x + ((b.x - a.x) * gone) / long, y: a.y + ((b.y - a.y) * gone) / long });
+      }
+      left -= long - gone;
+    }
+    // วัดทิศจากก้าวก่อนถึงก้าวถัดไป GPS แกว่งแล้วรอยเท้าจะได้ไม่บิดไปมา
+    return steps.map((step, i) => {
+      const [a, b] = [steps[i - 1] ?? step, steps[i + 1] ?? (i ? step : line.at(-1)!)];
+      return { ...step, turn: Math.atan2(b.y - a.y, b.x - a.x) };
+    });
+  });
 }
 
 export const formatKm = (meters: number) => (Math.floor(meters / 10) / 100).toFixed(2);

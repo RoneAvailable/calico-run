@@ -35,6 +35,9 @@ export const letters = (text: string) => text.replace(/[\u0E31\u0E34-\u0E3A\u0E4
 /** ยอดทั้งเดือนหรือทั้งปี (1234.56 หรือ 123:45:06) ยาวกว่ารอบเดียว ย่อตัวเลขตามนี้แล้วกว้างเท่ามาราธอนหนึ่งรอบ */
 export const squeeze = (value: string) => Math.min(1, (value.includes(':') ? 7 : 5) / value.length);
 
+/** วรรณยุกต์ซ้อนสูงเกินบรรทัด ข้อความที่จำกัดบรรทัดจะตัดหัวมันทิ้ง จึงเผื่อขอบบนโดยไม่ขยับของรอบข้าง */
+export const headroom = (size: number) => ({ paddingTop: size * 0.2, marginTop: size * -0.2 });
+
 /** ต่อเป็นบรรทัดเดียว ข้ามอันที่ว่าง */
 export const inline = (...parts: string[]) => parts.filter(Boolean).join(' · ');
 

@@ -1,22 +1,31 @@
 import { memo, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
+import { BibCard } from './BibCard';
 import { CalendarCard } from './CalendarCard';
 import { inline, letters, squeeze } from './cardDetails';
+import { ClearLineCard, FactStack } from './ClearLineCard';
 import { CornerMedal, Medal } from './Medal';
 import { motion } from './motion';
+import { MusicCard } from './MusicCard';
+import { NeonCard } from './NeonCard';
 import { NewspaperCard } from './NewspaperCard';
 import { Patch } from './Patches';
+import { PawMapCard } from './PawMapCard';
 import { pet } from './pets';
 import { Picture } from './Picture';
 import { Pin } from './Pin';
 import { PostcardCard } from './PostcardCard';
+import { ReceiptCard } from './ReceiptCard';
 import type { RecordKind } from './records';
+import { RouteLine } from './RouteLine';
+import { ScrapbookCard } from './ScrapbookCard';
 import { SignCard } from './SignCard';
 import { StickerLayer, type Hands, type Pasted } from './StickerLayer';
+import { StripCard } from './StripCard';
 import { color, font } from './theme';
 import { TicketCard } from './TicketCard';
-import { formatKm, formatPace, formatTime, pace, routeShape, type Point, type Run } from './track';
+import { formatKm, formatPace, formatTime, hasRoute, pace, routeShape, type Point, type Run } from './track';
 
 // ทุกขนาดในไฟล์นี้คิดบนการ์ดกว้าง 1080 แล้วคูณ u ตัวอย่างบนจอกับรูปที่ส่งออกจึงตรงกัน
 // แต่ละแบบวางของลงในกรอบ width x height ที่ผู้เรียกเตรียมไว้
@@ -200,8 +209,6 @@ function Polaroid(props: CardProps) {
   );
 }
 
-export const hasRoute = (run: Run) => run.points.length > 1 && run.distance > 0;
-
 const Route = memo(function Route({ points, u, bold = 1 }: { points: Point[]; u: number; bold?: number }) {
   const route = routeShape(points, 1000, 1000, 140);
   if (!route) {
@@ -312,6 +319,8 @@ function Label({ u, back, children }: { u: number; back: string; children: React
 function StickerCard({ run, title, place, date, clock, temp, photo, width, height, records, layout, hands }: CardProps) {
   const u = width / 1080;
   const s = describe(run);
+  const route = layout?.stickers.find(({ kind }) => kind === 'route');
+  const look = route && 'line' in route && route.line;
   return (
     <>
       <View {...motion('photo')} style={StyleSheet.absoluteFill}>{photo}</View>
@@ -323,7 +332,7 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
         facts={{
           route: hasRoute(run) && (
             <View {...motion('pop')} style={{ width: 400 * u, height: 400 * u }}>
-              <Route points={run.points} u={u} bold={1.8} />
+              {look ? <RouteLine run={run} width={400} height={400} u={u} look={look} bold={0.8} /> : <Route points={run.points} u={u} bold={1.8} />}
             </View>
           ),
           distance: (
@@ -365,6 +374,11 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
               <Num value={s.pace} unit="/กม." size={84 * u} tint={color.soot} />
             </Label>
           ),
+          stack: (
+            <View style={{ alignItems: 'center', paddingHorizontal: 20 * u, paddingBottom: 12 * u }}>
+              <FactStack run={run} u={u} size={0.9} edge={(tall) => ({ WebkitTextStroke: `${(4 + tall * 0.026) * u}px ${color.soot}`, paintOrder: 'stroke' })} />
+            </View>
+          ),
           date: date !== '' && (
             <Label u={u} back={color.pad}>
               <Thai size={(run.period ? 32 : 38) * u} tint={color.soot}>{date}</Thai>
@@ -387,8 +401,11 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
   );
 }
 
-/** unlockAt คือระยะวิ่งรวมเป็นกิโลเมตร ตรงกับสถานีใน journey.ts · period คือใช้ได้เฉพาะการ์ดสรุปเดือนหรือปี */
-export type Template = { name: string; Card: ComponentType<CardProps>; stickers?: true; unlockAt?: number; period?: true };
+/**
+ * unlockAt คือระยะวิ่งรวมเป็นกิโลเมตร ตรงกับสถานีใน journey.ts · period คือใช้ได้เฉพาะการ์ดสรุปเดือนหรือปี
+ * whole คือไม่มีรูปก็ครบในตัว ป้ายชวนใส่รูปจะไปทับหน้าน้องหรือเส้นทาง ปุ่มเลือกรูปอยู่ใต้การ์ดแล้ว
+ */
+export type Template = { name: string; Card: ComponentType<CardProps>; stickers?: true; whole?: true; unlockAt?: number; period?: true };
 
 export const TEMPLATES: Template[] = [
   { period: true, name: 'ปฏิทินรถไฟ', Card: CalendarCard },
@@ -396,7 +413,15 @@ export const TEMPLATES: Template[] = [
   { name: 'สามสี', Card: Calico },
   { name: 'โพลารอยด์', Card: Polaroid },
   { name: 'เส้นทาง', Card: RouteCard },
+  { name: 'เส้นใส', Card: ClearLineCard, whole: true },
+  { name: 'นีออน', Card: NeonCard, whole: true },
+  { name: 'รอยเท้า', Card: PawMapCard, whole: true },
+  { name: 'แถบข้อมูล', Card: StripCard, whole: true },
   { name: 'เรียบ', Card: Plain },
+  { name: 'ใบเสร็จ', Card: ReceiptCard, whole: true },
+  { name: 'เครื่องเล่นเพลง', Card: MusicCard, whole: true },
+  { name: 'สมุดภาพ', Card: ScrapbookCard, whole: true },
+  { name: 'ป้ายเลขวิ่ง', Card: BibCard, whole: true },
   { name: 'ตั๋วรถไฟ', Card: TicketCard, unlockAt: 7.5 },
   { name: 'ป้ายสถานี', Card: SignCard, unlockAt: 22.2 },
   { name: 'หนังสือพิมพ์', Card: NewspaperCard, unlockAt: 29.8 },
@@ -405,5 +430,8 @@ export const TEMPLATES: Template[] = [
 
 /** แบบที่รอบนี้ใช้ได้ อันแรกคือแบบของการ์ดใบใหม่ */
 export const templatesFor = (run: Run) => TEMPLATES.filter(({ period }) => !period || run.period);
+
+/** แบบที่ถอดรูปกับฉากหลังออกแล้วยังดูดี จึงคัดลอกเป็นสติกเกอร์พื้นใสได้ */
+export const SEE_THROUGH = ['จัดเอง', 'เส้นใส', 'นีออน'];
 
 export const UNLOCKS = TEMPLATES.flatMap(({ name, unlockAt }) => (unlockAt ? [{ km: unlockAt, name }] : []));

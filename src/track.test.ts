@@ -5,6 +5,7 @@ import {
   addFix, formatKm, formatPace, formatTime, metersBetween, pace, recentPace,
   resumeTrack, routeShape, startTrack, topSpeed, pauseTrack } from './track.ts';
 import type { Fix, Point, Track } from './track.ts';
+import { hasRoute, stepsAlong } from './track.ts';
 
 const LAT = 13.7563; // กรุงเทพฯ
 const LNG = 100.5018;
@@ -214,6 +215,51 @@ test('routeShape เส้นตรงเหนือ-ใต้', () => {
   near(shape.end.x, W / 2, 0.1);
   near(shape.start.y, H - PAD, 0.1);
   near(shape.end.y, PAD, 0.1);
+});
+
+test('routeShape แยกเส้นตามช่วงที่กดพัก จุดในเส้นตรงกับที่วาด', () => {
+  const shape = routeShape([P(0, 0, 0), P(100, 0, 1), { ...P(300, 50, 2), gap: true }, P(400, 80, 3), { ...P(500, 0, 4), gap: true }], W, H, PAD)!;
+  assert.deepEqual(shape.lines.map((line) => line.length), [2, 2, 1]);
+  const drawn = shape.lines.map((line) => line.map(({ x, y }, i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('')).join('');
+  assert.equal(drawn, shape.d);
+  assert.deepEqual([shape.lines[0][0], shape.lines[2][0]], [shape.start, shape.end]);
+});
+
+test('hasRoute ต้องมีทั้งเส้นและระยะ ลู่วิ่งกับรอบที่ GPS หายไม่มี', () => {
+  const run = (points: Point[], distance: number) => hasRoute({ points, distance } as Parameters<typeof hasRoute>[0]);
+  assert.deepEqual([run([], 5000), run([P(0, 0, 0)], 20), run([P(0, 0, 0), P(0, 0, 1)], 0), run([P(0, 0, 0), P(20, 0, 1)], 20)], [false, false, false, true]);
+});
+
+const dots = (...xy: [number, number][]) => xy.map(([x, y]) => ({ x, y }));
+const degrees = (turn: number) => Math.round((turn * 180) / Math.PI);
+
+test('stepsAlong ก้าวเท่ากันตลอดเส้น ข้ามจุด GPS ที่ถี่กว่าก้าวได้', () => {
+  const whole = stepsAlong([dots([0, 0], [100, 0])], 25);
+  assert.deepEqual(whole.map(({ x }) => x), [0, 25, 50, 75, 100]);
+  const often = stepsAlong([dots(...Array.from({ length: 101 }, (_, x): [number, number] => [x, 0]))], 25);
+  often.forEach((step, i) => near(step.x, whole[i].x, 1e-6));
+  assert.equal(often.length, whole.length);
+  // เลี้ยวกลางก้าว ระยะที่เหลือนับต่อบนเส้นถัดไป
+  const bent = stepsAlong([dots([0, 0], [30, 0], [30, 40])], 20);
+  assert.deepEqual(bent.map(({ x, y }) => [x, y]), [[0, 0], [20, 0], [30, 10], [30, 30]]);
+});
+
+test('stepsAlong หันตามทางที่กำลังไป ไม่บิดตาม GPS ที่แกว่ง', () => {
+  const turns = (...xy: [number, number][]) => stepsAlong([dots(...xy)], 20).map(({ turn }) => degrees(turn));
+  assert.deepEqual(turns([0, 0], [60, 0]), [0, 0, 0, 0], 'ไปขวา');
+  assert.deepEqual(turns([0, 0], [0, 40]), [90, 90, 90], 'ลงล่าง');
+  assert.deepEqual(turns([0, 40], [0, 0]), [-90, -90, -90], 'ขึ้นบน');
+  const shaky = stepsAlong([dots(...Array.from({ length: 41 }, (_, i): [number, number] => [i * 5, i % 2 ? 2 : -2]))], 30);
+  assert.ok(shaky.every(({ turn }) => Math.abs(degrees(turn)) < 12), shaky.map(({ turn }) => degrees(turn)).join());
+});
+
+test('stepsAlong กดพักแล้วเริ่มนับใหม่ เส้นสั้นกว่าก้าวได้หนึ่งรอยที่หันถูกทาง จุดเดี่ยวและจุดซ้ำไม่เป็น NaN', () => {
+  const two = stepsAlong([dots([0, 0], [30, 0]), dots([100, 100], [100, 130])], 20);
+  assert.deepEqual(two.map(({ x, y, turn }) => [x, y, degrees(turn)]), [[0, 0, 0], [20, 0, 0], [100, 100, 90], [100, 120, 90]]);
+  assert.deepEqual(stepsAlong([dots([0, 0], [0, -5])], 20).map(({ turn }) => degrees(turn)), [-90]);
+  for (const line of [dots([7, 7]), dots([7, 7], [7, 7], [7, 7]), dots([0, 0], [0, 0], [50, 0], [50, 0])])
+    for (const step of stepsAlong([line], 20)) assert.ok(Object.values(step).every(Number.isFinite), JSON.stringify([line, step]));
+  assert.deepEqual(stepsAlong([], 20), []);
 });
 
 // สนามจำลอง 5,000 ม.: ทางตรง 1,000 ม. -> ลู่ 400 ม. 7 รอบครึ่ง (3,000 ม.) -> ทางตรง 1,000 ม.
