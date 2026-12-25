@@ -170,3 +170,15 @@ test('แบบของฉันที่เก็บไว้ก่อนม�
   const off = { ...MEDAL, on: false, x: 0.7, turn: 30 } as Sticker;
   assert.deepEqual(lib.readLayout({ stickers: [off, ...old.stickers], show: SHOW }, [])!.stickers[0], off, 'ปิดหรือย้ายไว้แล้วต้องอยู่อย่างนั้น');
 });
+
+test('เทศกาลขึ้นต้นแถวทั้งหมดเฉพาะช่วง โดยไม่สลับรายการต้นฉบับ', () => {
+  const cards = ['จัดเอง', 'คริสต์มาส', 'ข้ามปี'].map((key) => ({ key, name: key }));
+  assert.equal(names(lib.inGroup(cards, lib.ALL, library, Date.parse('2026-12-25T12:00'))), 'คริสต์มาส,จัดเอง,ข้ามปี');
+  assert.equal(names(lib.inGroup(cards, lib.ALL, library, Date.parse('2026-12-31T12:00'))), 'ข้ามปี,จัดเอง,คริสต์มาส');
+  assert.equal(lib.inGroup(cards, lib.ALL, library, Date.parse('2027-01-15T12:00')), cards);
+  const summary = [{ key: 'ปฏิทินรถไฟ', name: 'ปฏิทินรถไฟ' }, ...cards];
+  assert.equal(names(lib.inGroup(summary, lib.ALL, library, Date.parse('2026-12-25T12:00'))), 'ปฏิทินรถไฟ,คริสต์มาส,จัดเอง,ข้ามปี');
+  assert.equal(names(lib.inGroup(cards, 'เทศกาล', library)), 'คริสต์มาส,ข้ามปี');
+  assert.equal(names(lib.search(cards, 'christmas xmas snow santa')), 'คริสต์มาส');
+  assert.equal(names(lib.search(cards, 'new year countdown fireworks')), 'ข้ามปี');
+});

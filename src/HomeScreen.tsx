@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
@@ -11,6 +11,8 @@ import { COLUMN, useLayout } from './layout';
 import { Patch } from './Patches';
 import { mood, pet, sound } from './pets';
 import { RECENT_DAYS, splitHistory } from './report';
+import { seasonAt } from './season';
+import { SeasonFace } from './SeasonArt';
 import { color, font } from './theme';
 import { formatKm, formatPace, formatTime, pace, routeShape, type Run } from './track';
 
@@ -35,6 +37,18 @@ export function HomeScreen({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height, wide, short } = useLayout();
+  const [season, setSeason] = useState(() => seasonAt(Date.now()));
+  useEffect(() => {
+    // หน้าแรกอาจเปิดค้างข้ามปี
+    let timer: ReturnType<typeof setTimeout>;
+    function refresh() {
+      const now = Date.now();
+      setSeason(seasonAt(now));
+      timer = setTimeout(refresh, new Date(now).setHours(24, 0, 0, 0) - now);
+    }
+    refresh();
+    return () => clearTimeout(timer);
+  }, []);
   const empty = runs.length === 0;
   const phone = !wide && !short;
   const beside = !empty && !phone; // รอบที่ผ่านมาย้ายไปอยู่ขวา
@@ -94,7 +108,15 @@ export function HomeScreen({
         style={({ pressed }) => pressed && styles.pressed}
       >
         {/* ภาพมีขอบใสบนล่าง ตัดออกที่ตัวภาพ กล่องปุ่มจะได้ไม่ซ้อนชื่อแอป */}
-        <Image source={pet.face!} style={{ width: cat, height: cat, marginVertical: -cat * 0.12 }} accessible={false} />
+        {season ? (
+          <View style={{ height: cat * 0.76, justifyContent: 'flex-end', alignItems: 'center', width: cat }}>
+            <View style={{ bottom: -cat * 0.07 }}>
+              <SeasonFace size={cat * (pet.kind === 'dog' ? 0.72 : 0.83)} season={season} />
+            </View>
+          </View>
+        ) : (
+          <Image source={pet.face!} style={{ width: cat, height: cat, marginVertical: -cat * 0.12 }} accessible={false} />
+        )}
         <Text numberOfLines={1} style={[styles.swap, { bottom: cat * 0.03, right: swapRight }]}>🔄 เปลี่ยนน้อง</Text>
       </Pressable>
       <View style={[styles.words, short && empty && styles.flex]}>
@@ -107,7 +129,11 @@ export function HomeScreen({
             <Text style={styles.number}>{version}</Text>
           </View>
         </View>
-        <Text style={styles.tagline}>มาวิ่งกับ{pet.name} กันเถอะ 🏃{mood.body}💨</Text>
+        <Text style={[styles.tagline, season && width <= 340 && { fontSize: 15 }]}>
+          {season === 'christmas' ? `เมอร์รี่คริสต์มาส มาวิ่งกับ${pet.name}กันเถอะ 🎄`
+            : season === 'newyear' ? `สวัสดีปีใหม่ วิ่งข้ามปีกับ${pet.name}กันเถอะ 🎆`
+              : <>มาวิ่งกับ{pet.name} กันเถอะ 🏃{mood.body}💨</>}
+        </Text>
         {empty && (
           <Text style={styles.invite}>🐾 ครบทุกกิโล {pet.name}จะเปรอะเพิ่มหนึ่งรอย</Text>
         )}

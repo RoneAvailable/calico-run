@@ -4,11 +4,13 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { BibCard } from './BibCard';
 import { CalendarCard } from './CalendarCard';
 import { inline, letters, squeeze } from './cardDetails';
+import { ChristmasCard } from './ChristmasCard';
 import { ClearLineCard, FactStack } from './ClearLineCard';
 import { CornerMedal, Medal } from './Medal';
 import { motion } from './motion';
 import { MusicCard } from './MusicCard';
 import { NeonCard } from './NeonCard';
+import { NewYearCard } from './NewYearCard';
 import { NewspaperCard } from './NewspaperCard';
 import { Patch } from './Patches';
 import { PawMapCard } from './PawMapCard';
@@ -425,6 +427,8 @@ export const TEMPLATES: Template[] = [
   { name: 'ตั๋วรถไฟ', Card: TicketCard, unlockAt: 7.5 },
   { name: 'ป้ายสถานี', Card: SignCard, unlockAt: 22.2 },
   { name: 'หนังสือพิมพ์', Card: NewspaperCard, unlockAt: 29.8 },
+  { name: 'คริสต์มาส', Card: ChristmasCard, whole: true },
+  { name: 'ข้ามปี', Card: NewYearCard, whole: true },
   { name: 'โปสการ์ด', Card: PostcardCard, unlockAt: 71.1 },
 ];
 

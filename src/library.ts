@@ -2,6 +2,7 @@
 // แบบของแอปใช้ชื่อเป็น key แบบของฉันใช้ id เป็น key จึงเปลี่ยนชื่อได้โดยดาวไม่หาย
 import type { Cutout } from './cardStore.ts';
 import { readShow, SHOW, type Show } from './cardDetails.ts';
+import { seasonAt } from './season.ts';
 import { FACTS, MEDAL, readStickers, type Sticker } from './stickers.ts';
 
 /** หน้าตาของการ์ดแบบ "จัดเอง" ไม่มีรูปถ่ายและข้อความที่พิมพ์ จึงใช้กับรอบไหนก็ได้ */
@@ -20,7 +21,7 @@ export type Named = { key: string; name: string };
 export type Order = 'stars' | 'recent';
 
 export const ALL = 'ทั้งหมด';
-export const GROUPS = [ALL, 'ล่าสุด', 'ใช้บ่อย', 'ของฉัน', 'สติกเกอร์', 'เส้นทาง', 'รถไฟ', 'ของสะสม', 'เรียบ'];
+export const GROUPS = [ALL, 'ล่าสุด', 'ใช้บ่อย', 'ของฉัน', 'สติกเกอร์', 'เส้นทาง', 'รถไฟ', 'ของสะสม', 'เทศกาล', 'เรียบ'];
 export const MOST_MINE = 30; // แบบละไม่เกินราว 7 KB รวมแล้วยังเหลือที่ให้รอบวิ่ง
 export const LONGEST_NAME = 24;
 export const LONGEST_NOTE = 200;
@@ -30,6 +31,8 @@ const MINE = 'mine:';
 const NO_NAME = 'แบบของฉัน';
 // แบบใหม่ที่ยังไม่อยู่ในนี้ได้หมวด "เรียบ" และค้นด้วยชื่อไทยได้อย่างเดียว
 const KINDS: { [name: string]: string | undefined } = {
+  คริสต์มาส: 'เทศกาล',
+  ข้ามปี: 'เทศกาล',
   จัดเอง: 'สติกเกอร์',
   เส้นทาง: 'เส้นทาง',
   เส้นใส: 'เส้นทาง',
@@ -47,6 +50,8 @@ const KINDS: { [name: string]: string | undefined } = {
   ป้ายเลขวิ่ง: 'ของสะสม',
 };
 const ENGLISH: { [name: string]: string | undefined } = {
+  คริสต์มาส: 'christmas xmas snow santa',
+  ข้ามปี: 'new year countdown fireworks',
   จัดเอง: 'custom free sticker',
   สามสี: 'calico cat plain',
   โพลารอยด์: 'polaroid plain',
@@ -75,10 +80,19 @@ const kindOf = ({ key }: Named) => (isMine(key) ? 'สติกเกอร์' 
 const plain = (text: string) => text.normalize('NFKC').toLowerCase();
 const tight = (text: string) => plain(text).replace(/\s/g, '');
 
-export function inGroup<T extends Named>(items: T[], group: string, library: Library): T[] {
+export function inGroup<T extends Named>(items: T[], group: string, library: Library, now = Date.now()): T[] {
   const { uses } = library;
   const used = () => ordered(items.filter(({ key }) => uses[key]), 'recent', library);
-  if (group === ALL) return items;
+  if (group === ALL) {
+    const season = seasonAt(now);
+    if (!season) return items;
+    const name = season === 'christmas' ? 'คริสต์มาส' : 'ข้ามปี';
+    const first = items.find((item) => item.key === name);
+    if (!first) return items;
+    const rest = items.filter((item) => item !== first);
+    // การ์ดสรุปเปิดมาที่ปฏิทินเสมอ ช่องแรกจึงต้องเป็นปฏิทินต่อไป
+    return rest[0]?.key === 'ปฏิทินรถไฟ' ? [rest[0], first, ...rest.slice(1)] : [first, ...rest];
+  }
   if (group === 'ล่าสุด') return used();
   if (group === 'ใช้บ่อย') return used().sort((a, b) => uses[b.key].count - uses[a.key].count);
   if (group === 'ของฉัน') return items.filter(({ key }) => isMine(key));
