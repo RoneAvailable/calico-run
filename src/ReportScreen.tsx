@@ -2,10 +2,12 @@ import { useRef, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import { useBack } from './back';
 import { COLUMN, useLayout } from './layout';
 import { MoodFace } from './MoodFace';
 import { mood, pet, sound } from './pets';
-import { axisTop, report, type Bar, type Report, type Span } from './report';
+import { RECORD_NAMES, recordRun, RECORDS, recordValue } from './records';
+import { axisTop, periodRun, report, type Bar, type Report, type Span } from './report';
 import { clamp } from './stickers';
 import { color, font } from './theme';
 import { formatKm, formatPace, formatTime, pace, type Run } from './track';
@@ -19,14 +21,18 @@ const SPANS: { span: Span; label: string }[] = [
 // ลากแนวนอนเป็นของกราฟ แนวตั้งยังเป็นของ Safari หน้าจึงเลื่อนได้แม้นิ้วเริ่มบนกราฟ
 const PAN_Y = Platform.OS === 'web' ? ({ touchAction: 'pan-y', userSelect: 'none', WebkitTouchCallout: 'none' } as object) : undefined;
 
+/** ช่วงที่ดูอยู่ ฝากไว้ตอนเปิดการ์ด กดกลับแล้วจะได้เจอที่เดิม */
+export type Shown = { span: Span; at: number };
+
 /** สรุประยะเป็นกราฟ รายวันของเดือน รายเดือนของปี และทุกปี */
-export function ReportScreen({ runs, onBack, onOpen }: { runs: Run[]; onBack(): void; onOpen(run: Run): void }) {
+export function ReportScreen({ runs, from, onBack, onOpen }: { runs: Run[]; from?: Shown; onBack(): void; onOpen(run: Run, from: Shown): void }) {
   const insets = useSafeAreaInsets();
+  useBack(onBack);
   const { width } = useLayout();
   const scroll = useRef<ScrollViewInstance>(null);
-  const [span, setSpan] = useState<Span>('day');
+  const [span, setSpan] = useState<Span>(from?.span ?? 'day');
   // เป็นเวลาของรอบวิ่งจริงเสมอ สลับช่วงแล้วจะได้ไม่เจอหน้าว่าง
-  const [at, setAt] = useState(() => Math.max(...runs.map((run) => run.startedAt)));
+  const [at, setAt] = useState(() => from?.at ?? Math.max(...runs.map((run) => run.startedAt)));
   const [picked, setPicked] = useState<number | null>(null);
   const page = Math.min(width - insets.left - insets.right, COLUMN) - 40;
 
@@ -40,6 +46,10 @@ export function ReportScreen({ runs, onBack, onOpen }: { runs: Run[]; onBack(): 
     const all = report(runs, span, at);
     const bar = all.bars.find(({ start }) => start === picked) ?? all.bars.findLast(({ start }) => start <= at)!;
     const filled = all.bars.filter((b) => b.runs.length > 0).reverse();
+    const records = RECORDS.flatMap((kind) => {
+      const run = recordRun(kind, runs);
+      return run ? [{ kind, run, ...recordValue(kind, run) }] : [];
+    });
 
     function dive(into: Bar) {
       show(span === 'year' ? 'month' : 'day', into.runs[0].startedAt);
@@ -48,6 +58,30 @@ export function ReportScreen({ runs, onBack, onOpen }: { runs: Run[]; onBack(): 
 
     return (
       <>
+        {records.length > 0 && (
+          <>
+            <Text style={styles.heading} accessibilityRole="header">
+              สถิติดีที่สุด 🏅
+            </Text>
+            <View style={styles.records}>
+              {records.map(({ kind, run, value, unit }) => (
+                <Pressable
+                  key={kind}
+                  onPress={() => onOpen(run, { span, at })}
+                  accessibilityRole="button"
+                  accessibilityHint="เปิดการ์ดของรอบนี้"
+                  style={({ pressed }) => [styles.record, pressed && styles.pressed]}
+                >
+                  <Text style={styles.small}>{RECORD_NAMES[kind]}</Text>
+                  <Text style={styles.rowUnit}>
+                    <Text style={styles.km}>{value}</Text> {unit}
+                  </Text>
+                  <Text style={styles.small}>{new Date(run.startedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
         <View role="tablist" style={styles.tabs}>
           {SPANS.map((tab) => (
             <Pressable
@@ -77,6 +111,15 @@ export function ReportScreen({ runs, onBack, onOpen }: { runs: Run[]; onBack(): 
           <Stat value={formatTime(all.activeMs)} label="เวลารวม" />
           <Stat value={formatPace(pace(all.distance, all.activeMs))} label="เฉลี่ย นาที/กม." />
         </View>
+        {span !== 'year' && (
+          <Pressable
+            onPress={() => onOpen(periodRun(runs, span === 'day' ? 'month' : 'year', at), { span, at })}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.make, pressed && styles.pressed]}
+          >
+            <Text style={styles.backText}>ทำการ์ดสรุป{span === 'day' ? 'เดือน' : 'ปี'}นี้ 🎨</Text>
+          </Pressable>
+        )}
 
         <View style={styles.picked}>
           <Text style={styles.name}>{bar.name}</Text>
@@ -99,7 +142,7 @@ export function ReportScreen({ runs, onBack, onOpen }: { runs: Run[]; onBack(): 
                   detail={`เวลา ${formatTime(run.activeMs)} · ${formatPace(pace(run.distance, run.activeMs))} นาที/กม.`}
                   distance={run.distance}
                   hint="เปิดการ์ดของรอบนี้"
-                  onPress={() => onOpen(run)}
+                  onPress={() => onOpen(run, { span, at })}
                 />
               ))
           : filled.map((b) => (
@@ -267,6 +310,9 @@ const styles = StyleSheet.create({
   back: { alignSelf: 'flex-start', minWidth: 44, minHeight: 44, justifyContent: 'center' },
   backText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
   title: { fontFamily: font.textBold, fontSize: 26, lineHeight: 42, color: color.soot },
+  heading: { fontFamily: font.textBold, fontSize: 16, lineHeight: 26, color: color.soot },
+  records: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 8 },
+  record: { flex: 1, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: color.padSoft },
   tabs: { flexDirection: 'row', marginTop: 8, borderRadius: 22, backgroundColor: color.padSoft },
   tab: { flex: 1, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   tabOn: { backgroundColor: color.ginger },
@@ -281,6 +327,7 @@ const styles = StyleSheet.create({
   stats: { flexDirection: 'row' },
   stat: { flex: 1, alignItems: 'center' },
   statValue: { fontFamily: font.num, fontSize: 24, lineHeight: 30, color: color.soot },
+  make: { minHeight: 48, marginTop: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: color.pad },
   small: { fontFamily: font.text, fontSize: 14, lineHeight: 22, color: color.ash },
   picked: { marginTop: 16, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: color.padSoft },
   sleeper: { position: 'absolute', right: 8, top: 4, width: 52, height: 52 },

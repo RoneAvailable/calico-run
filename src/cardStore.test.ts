@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { changeLibrary, loadCutouts, loadLibrary, loadPhoto, readDesign, saveCutout, saveDesign, savePhoto, storedSize, tidyCards, type Design } from './cardStore.ts';
 import { countUse, rate } from './library.ts';
-import { FACTS, type Fact } from './stickers.ts';
+import { FACTS, MEDAL, type Fact } from './stickers.ts';
 
 Object.assign(AsyncStorage, (AsyncStorage as any).default); // node หุ้มแพ็กเกจแบบเก่าไว้อีกชั้น Metro ไม่หุ้ม
 
@@ -97,6 +97,17 @@ test('การ์ดแบบ "สติกเกอร์" ที่แต่�
   assert.deepEqual(now.stickers, [{ ...route, on: false, x: 0.2 }, { ...pet, x: 0.1, y: 0.2 }]);
   assert.deepEqual(read({ stickers: { cat: { on: false, x: 0, y: 0 } } }).stickers, [route], 'ปิดน้องไว้ น้องต้องไม่กลับมา');
   assert.deepEqual(read({ stickers: { route: { on: true, x: 5, y: 0 } } }).stickers, blank.stickers);
+});
+
+test('การ์ดที่แต่งไว้ก่อนมีตราสถิติได้ตรามาต่อท้าย ของเดิมอยู่ที่เดิม ตราที่ย้ายหรือปิดไว้อ่านกลับได้', () => {
+  const now = { ...blank, stickers: [...blank.stickers, MEDAL] };
+  const open = (stickers: unknown) => readDesign(JSON.stringify({ stickers }), now, ['จัดเอง'], ['สตอรี่'], ['snow']).stickers;
+  const old = [{ ...pet, x: 0.1 }, { ...route, on: false }];
+  assert.deepEqual(open(old), [...old, MEDAL]);
+  assert.deepEqual(open({ route: { on: false, x: 0.2, y: 0.3 } }), [{ ...route, on: false, x: 0.2 }, pet, MEDAL], 'รูปแบบก่อนมี "จัดเอง"');
+  const mine = [{ ...MEDAL, on: false, x: 0.9, size: 2, turn: -40 }, ...old];
+  assert.deepEqual(open(mine), mine);
+  assert.deepEqual(open([...old, { ...MEDAL, x: 4 }]), [...old, MEDAL], 'ค่าเสียกลับไปที่ตั้งต้น');
 });
 
 test('น้องเกินจำนวนที่แปะได้ถูกตัดออก รูปนับแยก', () => {

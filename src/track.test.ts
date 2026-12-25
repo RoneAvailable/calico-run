@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addFix, formatKm, formatPace, formatTime, metersBetween, pace, recentPace,
-  resumeTrack, routeShape, startTrack, pauseTrack } from './track.ts';
+  resumeTrack, routeShape, startTrack, topSpeed, pauseTrack } from './track.ts';
 import type { Fix, Point, Track } from './track.ts';
 
 const LAT = 13.7563; // กรุงเทพฯ
@@ -271,3 +271,10 @@ for (const unknownSpeed of [false, true]) {
     assert.ok(Math.abs(worst) <= 3, `worst ${worst.toFixed(2)}% mean ${mean.toFixed(2)}%`);
   });
 }
+
+test('เร็วสุดระหว่างสองจุด ไม่นับข้ามช่วงพัก', () => {
+  const at = (meters: number, t: number, gap?: true) => ({ lat: 13.73 + meters / 111_195, lng: 100.54, t, ...(gap && { gap }) });
+  assert.equal(topSpeed([]), 0);
+  assert.equal(topSpeed([at(0, 0)]), 0);
+  assert.ok(Math.abs(topSpeed([at(0, 0), at(30, 10_000), at(90, 20_000), at(900, 21_000, true), at(920, 31_000)]) - 6) < 0.05);
+});

@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { inline, letters } from './cardDetails';
+import { inline, letters, squeeze } from './cardDetails';
+import { Medal } from './Medal';
 import { motion } from './motion';
 import { pet } from './pets';
 import { Picture } from './Picture';
@@ -62,8 +63,9 @@ function Reporter({ u }: { u: number }) {
 }
 
 /** หน้าหนึ่งของหนังสือพิมพ์ ชื่อเป็นพาดหัว อุณหภูมิเป็นกรอบอากาศข้างหัวหนังสือ */
-export function NewspaperCard({ run, title, place, date, clock, temp, photo, width, height }: ComponentProps<Template['Card']>) {
+export function NewspaperCard({ run, title, place, date, clock, temp, photo, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
+  const km = formatKm(run.distance);
   const name = `${pet.name}รายวัน`;
   const headline = title || breaking(run.distance);
   const n = letters(headline);
@@ -97,6 +99,7 @@ export function NewspaperCard({ run, title, place, date, clock, temp, photo, wid
       </View>
       <View style={{ flex: 1, marginHorizontal: EDGE * u }}>
         <View {...motion('photo')} style={{ flex: 1 }}>{photo}</View>
+        <Medal records={records} u={u} style={{ left: 16 * u, top: 16 * u }} />
         <Reporter u={u} />
       </View>
       {place !== '' && (
@@ -107,8 +110,8 @@ export function NewspaperCard({ run, title, place, date, clock, temp, photo, wid
       )}
       <View {...motion('fade')} style={{ marginHorizontal: EDGE * u, marginTop: (place ? 0 : 24) * u, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 3 * u, borderColor: color.soot, height: 268 * u }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-          <Text {...motion('count')} allowFontScaling={false} style={{ fontFamily: font.numItalic, fontSize: 270 * u, lineHeight: 240 * u, paddingRight: 14 * u, color: color.soot }}>
-            {formatKm(run.distance)}
+          <Text {...motion('count')} allowFontScaling={false} style={{ fontFamily: font.numItalic, fontSize: 270 * squeeze(km) * u, lineHeight: 240 * u, paddingRight: 14 * u, color: color.soot }}>
+            {km}
           </Text>
           <Ink size={58 * u} face={font.textBold}>กม.</Ink>
         </View>

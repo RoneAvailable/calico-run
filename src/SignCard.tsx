@@ -1,16 +1,18 @@
 import { memo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { inline, letters } from './cardDetails';
+import { inline, letters, squeeze } from './cardDetails';
+import { CornerMedal } from './Medal';
 import { motion } from './motion';
 import { Patch } from './Patches';
 import { pet } from './pets';
 import { Picture } from './Picture';
+import type { RecordKind } from './records';
 import { color, font } from './theme';
 import { formatKm, formatPace, formatTime, pace, type Run } from './track';
 
 // ทุกขนาดคิดบนการ์ดกว้าง 1080 แล้วคูณ u เหมือน templates.tsx
-type CardProps = { run: Run; title: string; place: string; date: string; clock: string; temp: string; photo: ReactNode; width: number; height: number };
+type CardProps = { run: Run; title: string; place: string; date: string; clock: string; temp: string; photo: ReactNode; records: RecordKind[]; width: number; height: number };
 
 const FACE = 490;
 const PEEK = FACE * 0.63; // ใต้ตาแมวอยู่ที่ 63% ของไฟล์รูป ต่ำกว่านั้นป้ายบัง
@@ -44,7 +46,7 @@ function Arrow({ size, back }: { size: number; back?: true }) {
   );
 }
 
-function Paw({ left, u, fill }: { left: number; u: number; fill: string }) {
+export function Paw({ left, u, fill }: { left: number; u: number; fill: string }) {
   return (
     <View {...motion('pop')} style={{ position: 'absolute', left: left * u, top: -4 * u }}>
       <Svg width={102 * u} height={96 * u} viewBox="0 0 102 96">
@@ -56,7 +58,7 @@ function Paw({ left, u, fill }: { left: number; u: number; fill: string }) {
 }
 
 /** หนึ่งรอยต่อหนึ่งกิโลเต็ม เกาะขอบซ้ายขวาเหนือป้าย */
-const Smudges = memo(function Smudges({ distance, u, bottom }: { distance: number; u: number; bottom: number }) {
+export const Smudges = memo(function Smudges({ distance, u, bottom }: { distance: number; u: number; bottom: number }) {
   return Array.from({ length: Math.min(21, Math.floor(distance / 1000)) }, (_, i) => {
     const size = (120 + ((i * 53) % 4) * 20) * u;
     const pair = Math.floor(i / 2);
@@ -71,8 +73,10 @@ const Smudges = memo(function Smudges({ distance, u, bottom }: { distance: numbe
 });
 
 /** ป้ายชื่อสถานีรถไฟ ชื่อสถานที่เป็นชื่อสถานี ระยะที่วิ่งเป็นสถานีปลายทาง */
-export function SignCard({ run, title, place, date, clock, temp, photo, width, height }: CardProps) {
+export function SignCard({ run, title, place, date, clock, temp, photo, records, width, height }: CardProps) {
   const u = width / 1080;
+  const km = formatKm(run.distance);
+  const time = formatTime(run.activeMs);
   const name = place || pet.name;
   const n = letters(name);
   const long = n > 16;
@@ -87,6 +91,7 @@ export function SignCard({ run, title, place, date, clock, temp, photo, width, h
     <>
       <View {...motion('photo')} style={StyleSheet.absoluteFill}>{photo}</View>
       <Smudges distance={run.distance} u={u} bottom={height - (tall - 150) * u} />
+      <CornerMedal records={records} width={width} height={height} />
       <View style={{ position: 'absolute', left: 56 * u, bottom: 0, width: 968 * u, height: tall * u }}>
         <View {...motion('pop')} style={{ position: 'absolute', left: 332 * u, top: (54 - PEEK) * u }}>
           <Picture source={pet.face!} style={{ width: FACE * u, height: FACE * u }} />
@@ -120,9 +125,9 @@ export function SignCard({ run, title, place, date, clock, temp, photo, width, h
               <Text
                 {...motion('count')}
                 allowFontScaling={false}
-                style={{ fontFamily: font.numItalic, fontSize: 224 * u, lineHeight: 200 * u, paddingRight: 14 * u, paddingBottom: 22 * u, color: color.soot }}
+                style={{ fontFamily: font.numItalic, fontSize: 224 * squeeze(km) * u, lineHeight: 200 * u, paddingRight: 14 * u, paddingBottom: 22 * u, color: color.soot }}
               >
-                {formatKm(run.distance)}
+                {km}
               </Text>
               <View>
                 <Line size={36 * u}>ปลายทาง</Line>
@@ -136,7 +141,7 @@ export function SignCard({ run, title, place, date, clock, temp, photo, width, h
           <View style={{ position: 'absolute', left: 0, right: 0, top: 572 * u, height: plate * u, justifyContent: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 16 * u }}>
               <Line size={34 * u} tint={color.pad}>เวลา</Line>
-              <Line size={88 * u} face={font.num} tint={color.fur}>{formatTime(run.activeMs)}</Line>
+              <Line size={88 * squeeze(time) * u} face={font.num} tint={color.fur}>{time}</Line>
               <View style={{ width: 40 * u }} />
               <Line size={34 * u} tint={color.pad}>เพซ</Line>
               <Line size={88 * u} face={font.num} tint={color.fur}>{formatPace(pace(run.distance, run.activeMs))}</Line>

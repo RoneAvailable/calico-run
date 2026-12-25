@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useBack } from './back';
 import type { Cutout } from './cardStore';
 import { Chip, Chips } from './Chips';
+import { forDevice } from './device';
 import { pet, READY, sound } from './pets';
 import { Picture } from './Picture';
 import { PetFace } from './StickerLayer';
@@ -25,6 +27,7 @@ export function StickerTray({ cutouts, onStick, onAdd, onPaste, onRemove, onClos
   const [sorting, setSorting] = useState(false);
   const removing = sorting && cutouts.length > 0;
   const top = useRef<ComponentRef<typeof View>>(null);
+  useBack(onClose);
   useEffect(() => {
     // จอเตี้ย ถาดที่เพิ่งเปิดอาจอยู่ใต้ขอบจอ
     if (Platform.OS === 'web') (top.current as unknown as HTMLElement).scrollIntoView({ block: 'nearest' });
@@ -62,7 +65,10 @@ export function StickerTray({ cutouts, onStick, onAdd, onPaste, onRemove, onClos
           {removing
             ? `แตะรูปที่จะเอาออกจากถาด การ์ดกับแบบของฉันที่แปะรูปนี้ไว้ รูปจะหายไปด้วย${sound}`
             : onPaste
-              ? 'รูปพื้นใสยังใสอยู่ · ใน iPhone เปิดแอปรูปภาพ กดค้างที่ตัวน้อง แตะคัดลอก แล้วกลับมาวางตรงนี้'
+              ? forDevice({
+                  ios: 'รูปพื้นใสยังใสอยู่ · ใน iPhone เปิดแอปรูปภาพ กดค้างที่ตัวน้อง แตะคัดลอก แล้วกลับมาวางตรงนี้',
+                  android: 'รูปพื้นใสยังใสอยู่ · คัดลอกรูปมาจากแอปอื่น แล้วกลับมาวางตรงนี้ก็ได้ ถ้าเครื่องถาม กดอนุญาตนะ',
+                })
               : 'รูปพื้นใสยังใสอยู่ เก็บไว้ใช้กับการ์ดใบอื่นได้ด้วย'}
         </Text>
         <Chips>

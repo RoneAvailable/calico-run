@@ -1,7 +1,7 @@
 // ของที่แปะบนการ์ดแบบ "จัดเอง" เป็นรายการเดียว เรียงจากล่างขึ้นบน
 // ในรายการไม่มีข้อความหรือข้อมูลของรอบวิ่ง จึงยกทั้งรายการไปใช้กับการ์ดใบไหนก็ได้
 
-export const FACTS = ['route', 'distance', 'title', 'place', 'time', 'pace', 'date', 'clock', 'temp'] as const;
+export const FACTS = ['route', 'distance', 'title', 'place', 'time', 'pace', 'date', 'clock', 'temp', 'medal'] as const;
 /** สีหน้าของน้อง ตรงกับชื่อไฟล์ใน assets/pets/moods */
 export const FACES = ['normal', 'happy', 'love', 'funny', 'shocked', 'sleepy', 'sad'] as const;
 export type Fact = (typeof FACTS)[number];
@@ -21,6 +21,9 @@ export type Spot = Point & { size: number; turn: number };
 type What = { kind: Fact; on: boolean } | { kind: 'pet'; pet: string; face: Face } | { kind: 'cutout'; cutout: string };
 export type Sticker = Spot & { id: string } & What;
 export type Extra = Exclude<What, { on: boolean }>;
+
+/** ตราสถิติ อยู่ที่เดียวกันทั้งการ์ดเปล่า การ์ดเก่า และแบบของฉันที่เก็บไว้ก่อนมีตรา ไม่งั้นการ์ดที่ไม่ได้แตะจะดูเหมือนถูกแก้จากแบบ */
+export const MEDAL: Sticker = { id: 'medal', kind: 'medal', on: true, x: 0.08, y: 0.53, size: 0.8, turn: 0 };
 
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 

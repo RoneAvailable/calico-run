@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearDraft, finishRun, loadBest, loadDraft, loadRuns, raiseBest, saveDraft, type Draft } from './store.ts';
+import { changeFeedback, clearDraft, codeFor, finishRun, forgetCode, loadBest, loadDraft, loadFeedback, loadRuns, loadVoice, raiseBest, saveDraft, saveVoice, triedCode, type Draft } from './store.ts';
 import type { Run } from './track.ts';
 
 Object.assign(AsyncStorage, (AsyncStorage as any).default); // node หุ้มแพ็กเกจแบบเก่าไว้อีกชั้น Metro ไม่หุ้ม
@@ -97,4 +97,71 @@ test('ระยะที่ใช้ปลดล็อกมีแต่เพ�
     disk.set('calico:best', text);
     assert.equal(await loadBest(), 0, text);
   }
+});
+
+test('จำว่าเปิดหรือปิดเสียงบอกกิโล ยังไม่เคยเลือกหรือค่าเสียได้ null', async () => {
+  const { disk } = fakeDisk();
+  assert.equal(await loadVoice(), null);
+  for (const on of [false, true]) {
+    await saveVoice(on);
+    assert.equal(await loadVoice(), on);
+  }
+  for (const text of ['', 'x', 'null', '0', '"false"', '{}']) {
+    disk.set('calico:voice', text);
+    assert.equal(await loadVoice(), null, text);
+  }
+});
+
+test('ความคิดเห็นที่ส่งก่อนมีรหัสยังอ่านได้ รายการที่เสียไม่พาทั้งชุดหาย', async () => {
+  const { disk } = fakeDisk();
+  const old = { t: T, text: 'ส่งทาง LINE' };
+  const fresh = { t: T + 1, text: 'ใหม่', code: 'bcdfghjkmnpq', reply: '', unread: false };
+  const broken = [null, 7, 'x', {}, { t: 'x', text: 'ก' }, { t: 1 }, { t: 1, text: 'ก', code: 5 }, { t: 1, text: 'ก', code: 'ข', reply: {} }];
+  disk.set('calico:feedback', JSON.stringify([fresh, ...broken, old]));
+  assert.deepEqual(await loadFeedback(), [fresh, old]);
+  for (const text of ['', 'null', '{}', '[', '"x"']) {
+    disk.set('calico:feedback', text);
+    assert.deepEqual(await loadFeedback(), [], text);
+  }
+});
+
+test('ข้อความที่เพิ่งส่งกับคำตอบที่มาพร้อมกันไม่ทับกัน เก็บไม่ลงครั้งหนึ่งครั้งถัดไปยังเก็บได้ มากสุด 50', async () => {
+  let full = false;
+  fakeDisk({ fails: () => full });
+  const letter = (n: number) => ({ t: T + n, text: `ข้อความ ${n}`, code: `c${n}` });
+  await Promise.all([1, 2, 3].map((n) => changeFeedback((old) => [letter(n), ...old])).concat(changeFeedback((old) => old.map((f) => ({ ...f, reply: 'ตอบแล้ว' })))));
+  assert.deepEqual(await loadFeedback(), [3, 2, 1].map((n) => ({ ...letter(n), reply: 'ตอบแล้ว' })));
+  full = true;
+  await assert.rejects(changeFeedback((old) => [letter(4), ...old]));
+  full = false;
+  for (let n = 5; n < 60; n++) await changeFeedback((old) => [letter(n), ...old]);
+  const list = await loadFeedback();
+  assert.equal(list.length, 50);
+  assert.equal(list[0].text, 'ข้อความ 59');
+});
+
+test('ข้อความที่ยังส่งไม่ผ่านใช้รหัสเดิม แม้ปิดแอปหรือที่เก็บเต็ม ข้อความใหม่หรือส่งผ่านแล้วได้รหัสใหม่', async () => {
+  const { disk } = fakeDisk();
+  await forgetCode();
+  assert.equal(await triedCode('ก'), undefined, 'ยังไม่เคยส่ง ไม่สร้างรหัสให้');
+  const first = await codeFor('ก');
+  assert.equal(await codeFor('ก'), first);
+  assert.equal(await triedCode('ก'), first);
+  assert.equal(await triedCode('ข'), undefined);
+  const reopened = './store.ts?reopened';
+  assert.equal(await (await import(reopened)).codeFor('ก'), first, 'ปิดแล้วเปิดแอปใหม่');
+  const other = await codeFor('ก แก้แล้ว');
+  assert.notEqual(other, first);
+  await forgetCode();
+  assert.equal(disk.has('calico:feedback-unsent'), false);
+  assert.notEqual(await codeFor('ก แก้แล้ว'), other, 'ส่งผ่านแล้ว ส่งข้อความเดิมอีกคือใบใหม่');
+  await forgetCode();
+  for (const text of ['x', '5', '{"text":"ก"}']) {
+    disk.set('calico:feedback-unsent', text);
+    assert.match(await codeFor('ก'), /^[a-z]{12}$/, text);
+    await forgetCode();
+  }
+  fakeDisk({ fails: () => true });
+  assert.equal(await codeFor('ข'), await codeFor('ข'), 'ที่เก็บเต็ม');
+  await forgetCode();
 });

@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isRun } from './backup.ts';
+import { queue } from './cardStore.ts';
+import { newCode } from './feedback.ts';
 import { packPoints, unpackPoints } from './pointPack.ts';
 import { FIRST_TRIP, isTrip, notAhead, type Trip } from './journey.ts';
 import type { Point, Run, Track } from './track.ts';
@@ -16,11 +18,19 @@ const DRAFT = 'calico:draft';
 const SPARE = 'calico:spare';
 const FEEDBACK = 'calico:feedback';
 const FEEDBACK_DRAFT = 'calico:feedback-draft';
+const UNSENT = 'calico:feedback-unsent';
 const TREADMILL = 'calico:treadmill';
+const VOICE = 'calico:voice';
 const TRIP = 'calico:trip';
 const BEST = 'calico:best';
 
-export type Feedback = { t: number; text: string };
+/**
+ * code มีเฉพาะที่ส่งเข้าแบบฟอร์ม ส่งทางแอปอื่นหรือก่อนมีแบบฟอร์มไม่มี
+ * reply: ไม่มี = ยังไม่เห็นในกล่องของคนทำแอป · '' = ได้รับแล้ว ยังไม่ตอบ
+ * shared: ส่งแบบฟอร์มไม่รู้ผล แล้วหันไปส่งทางแอปอื่น · lost: ผ่านไปนานแล้วยังไม่เห็นในกล่อง
+ */
+export type Feedback = { t: number; text: string; code?: string; reply?: string; unread?: boolean; shared?: boolean; lost?: boolean };
+type Unsent = { text: string; code: string };
 
 const numbers = (...values: unknown[]) => values.every(Number.isFinite);
 const isPoints = (v: any): v is Point[] =>
@@ -34,7 +44,12 @@ const isMeters = (v: unknown): v is number => numbers(v) && (v as number) >= 0;
 const isTreadmill = (v: any): v is Treadmill =>
   typeof v?.indoor === 'boolean' && (v.step === undefined || isStepLength(v.step)) && (v.walk === undefined || isWalkFit(v.walk));
 
-const isFeedback = (v: any): v is Feedback => numbers(v?.t) && typeof v.text === 'string';
+const isSwitch = (v: unknown): v is boolean => typeof v === 'boolean';
+
+const isFeedback = (v: any): v is Feedback =>
+  numbers(v?.t) && typeof v.text === 'string' && [v.code, v.reply].every((s) => s === undefined || typeof s === 'string');
+
+const isUnsent = (v: any): v is Unsent => typeof v?.text === 'string' && typeof v.code === 'string';
 
 function parse<T>(text: string | null, ok: (v: unknown) => v is T) {
   try {
@@ -113,6 +128,11 @@ export const loadTreadmill = async (): Promise<Treadmill> =>
 
 export const saveTreadmill = (t: Treadmill) => AsyncStorage.setItem(TREADMILL, JSON.stringify(t));
 
+/** เสียงบอกกิโลเปิดอยู่ไหม null คือยังไม่เคยเลือก */
+export const loadVoice = async () => parse(await AsyncStorage.getItem(VOICE), isSwitch);
+
+export const saveVoice = (on: boolean) => AsyncStorage.setItem(VOICE, JSON.stringify(on));
+
 export async function loadTrip() {
   const stored = parse(await AsyncStorage.getItem(TRIP), isTrip) ?? FIRST_TRIP;
   const trip = notAhead(stored, Date.now());
@@ -130,5 +150,30 @@ export const loadFeedbackDraft = async () => (await AsyncStorage.getItem(FEEDBAC
 
 export const saveFeedbackDraft = (text: string) => AsyncStorage.setItem(FEEDBACK_DRAFT, text);
 
-export const saveFeedback = (list: Feedback[]) =>
-  AsyncStorage.setItem(FEEDBACK, JSON.stringify(list.slice(0, 50)));
+const inOrder = queue();
+
+/** ทีละงาน คำตอบที่เพิ่งมากับข้อความที่เพิ่งส่งจะได้ไม่เขียนทับกัน */
+export const changeFeedback = (change: (old: Feedback[]) => Feedback[]) =>
+  inOrder(async () => AsyncStorage.setItem(FEEDBACK, JSON.stringify(change(await loadFeedback()).slice(0, 50))));
+
+let unsent: Unsent | null = null; // ที่เก็บเต็มก็ยังได้รหัสเดิม
+
+/** รหัสของข้อความนี้ที่เคยส่งแล้วไม่รู้ผล */
+export async function triedCode(text: string) {
+  unsent ??= parse(await AsyncStorage.getItem(UNSENT).catch(() => null), isUnsent);
+  return unsent?.text === text ? unsent.code : undefined;
+}
+
+/** ส่งไม่ผ่านแล้วกดส่งข้อความเดิมอีก ต้องได้รหัสเดิม เพราะครั้งก่อนอาจถึงแล้วแต่เครื่องไม่รู้ */
+export async function codeFor(text: string) {
+  const tried = await triedCode(text);
+  if (tried) return tried;
+  unsent = { text, code: newCode() };
+  await AsyncStorage.setItem(UNSENT, JSON.stringify(unsent)).catch(() => {});
+  return unsent.code;
+}
+
+export async function forgetCode() {
+  unsent = null;
+  await AsyncStorage.removeItem(UNSENT).catch(() => {});
+}

@@ -12,13 +12,15 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBack } from './back';
 import { Button } from './Button';
+import { device, forDevice, LOCATION_SETTING } from './device';
 import { DistanceQuestion } from './DistanceQuestion';
 import { COLUMN, useLayout } from './layout';
 import { log } from './log';
 import { MoodSpot } from './MoodFace';
 import { Patch } from './Patches';
-import { loadTreadmill, saveDraft, saveTreadmill, type Draft, type Treadmill } from './store';
+import { loadTreadmill, loadVoice, saveDraft, saveTreadmill, saveVoice, type Draft, type Treadmill } from './store';
 import { faceIn, mood, pet, sound } from './pets';
 import { isWalk, learnStride, strideAt } from './steps';
 import type { Face } from './stickers';
@@ -38,6 +40,7 @@ import {
   type Run,
 } from './track';
 import { useStepSensor } from './useStepSensor';
+import { canChime, chime, chimeOnTap, closeVoice } from './voice';
 
 // resumedAt เป็น null ตอนพัก
 type Session = Draft & { resumedAt: number | null };
@@ -45,7 +48,16 @@ type Session = Draft & { resumedAt: number | null };
 const SIDE = 264; // ช่องข้อความกับปุ่ม ตอนวางจอแนวนอน
 const UNIT = 34; // บรรทัดคำว่ากิโลเมตร
 const MINUTE = 60_000;
-const WHERE = 'การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่งที่ตั้ง > เว็บไซต์ Safari';
+const WHERE = forDevice(LOCATION_SETTING);
+// Chrome บน Android ไม่ถาม อนุญาตไว้ให้เอง ยกเว้นเคยปิดไว้ในการตั้งค่าเว็บไซต์
+const SENSOR_HELP = forDevice({
+  ios: 'ปิดแอปแล้วเปิดใหม่',
+  android: 'เปิดเซ็นเซอร์ที่ไอคอนหน้าที่อยู่เว็บ แล้วเปิดแอปใหม่',
+  androidHome: 'เปิดเซ็นเซอร์ที่การตั้งค่าเว็บไซต์ของ Chrome แล้วเปิดแอปใหม่',
+});
+
+const IOS = device.system === 'ios';
+const IN_TAB = IOS && !device.home; // ในแท็บ iPhone หยุดเพลงเมื่อเว็บส่งเสียง เปิดจากหน้าจอโฮมไม่หยุด
 
 const elapsed = (s: Session, now: number) =>
   s.activeMs + (s.resumedAt === null ? 0 : Math.max(0, now - s.resumedAt));
@@ -84,8 +96,23 @@ export function RunScreen({
   const [gps, setGps] = useState<{ accuracy: number | null; usable: boolean } | null>(null);
   const [now, setNow] = useState(Date.now);
   const [notice, setNotice] = useState<'empty' | 'discard' | 'distance' | 'done' | null>(null);
+  // ปุ่มกลับของเครื่องระหว่างรอบ อยู่หน้านี้ต่อแล้วบอกว่าจบยังไง
+  const [staying, setStaying] = useState(false);
+  useBack(() => {
+    if (!session) onExit();
+    else if (notice === 'distance' || notice === 'discard') setNotice(null);
+    else if (notice !== 'done') setStaying(true);
+    // shortcut: กดกลับสิบครั้งติดโดยไม่แตะจอเลย ครั้งถัดไปออกจากแอป รอบยังอยู่ในเครื่อง เพิ่มเลขนี้ถ้ามีคนเจอจริง
+  }, session ? 10 : 1);
+  useEffect(() => {
+    if (!staying) return;
+    const timer = setTimeout(() => setStaying(false), 8000);
+    return () => clearTimeout(timer);
+  }, [staying]);
   const [unkept, setUnkept] = useState(false); // ร่างครั้งล่าสุดลงเครื่องไม่ได้
   const [cadence, setCadence] = useState(0);
+  const [voice, setVoice] = useState<boolean | null>(null); // null คือยังอ่านไม่เสร็จว่าเคยเลือกอะไร
+  const [voiceNote, setVoiceNote] = useState('');
   const sensor = useStepSensor((beat) => {
     const t = Date.now();
     const meters = beat.steps * strideAt(beat.cadence, treadmill ?? {});
@@ -105,6 +132,18 @@ export function RunScreen({
   useEffect(() => {
     loadTreadmill().then(setTreadmill, () => setTreadmill({ indoor: false }));
   }, []);
+
+  useEffect(() => {
+    if (!canChime) return;
+    loadVoice().catch(() => null).then((saved) => setVoice((old) => old ?? saved ?? !IN_TAB));
+    return closeVoice;
+  }, []);
+
+  useEffect(() => {
+    if (!voiceNote) return;
+    const hide = setTimeout(() => setVoiceNote(''), 10_000);
+    return () => clearTimeout(hide);
+  }, [voiceNote]);
 
   useEffect(() => {
     if (denied) log('ไม่ได้รับอนุญาตตำแหน่ง');
@@ -220,9 +259,11 @@ export function RunScreen({
     const t = Date.now();
     log(session ? 'วิ่งต่อ' : 'เริ่มวิ่ง', indoor ? 'ลู่วิ่ง' : '');
     if (indoor) sensor.start();
+    if (voice) chimeOnTap();
     setCadence(0);
     setNow(t);
     setNotice(null);
+    setStaying(false);
     // ถ้าพักนาน iOS อาจหยุดส่งตำแหน่งไปเอง จึงเปิดใหม่ทุกครั้งที่ออกวิ่ง
     setWatchRound((n) => n + 1);
     setSession((s) =>
@@ -232,9 +273,30 @@ export function RunScreen({
     );
   }
 
+  function switchVoice() {
+    const on = !voice;
+    log(on ? 'เปิดเสียงบอกกิโล' : 'ปิดเสียงบอกกิโล');
+    if (on) chimeOnTap();
+    else closeVoice();
+    setVoice(on);
+    setVoiceNote(
+      on
+        ? [
+            // จอเล็กเห็นแค่บรรทัดแรก จึงต้องสั้นพอดีบรรทัดและมีเรื่องสำคัญสุดครบ
+            IN_TAB ? '🔊 ติ๊งต่องทุกกิโล แต่เพลงอาจหยุด' : `🔊 ${pet.name}จะติ๊งต่องทุกกิโลนะ${sound}`,
+            !IN_TAB && 'ตามด้วยเสียงสั้นเท่าจำนวนกิโล', // ในแท็บเรื่องเพลงสำคัญกว่า ครบสี่บรรทัดแล้วเลขระยะหด
+            IN_TAB && 'เพิ่มแอปไว้หน้าจอโฮม เปิดจากไอคอน เพลงจะไม่หยุด',
+            IOS && 'ถ้าเปิดโหมดเงียบไว้จะไม่ได้ยิน',
+          ].filter(Boolean).join('\n')
+        : `🔇 เงียบแล้ว ${pet.name}จะไม่บอกกิโล`,
+    );
+    saveVoice(on).catch(() => {}); // จำไม่ได้ก็แค่ต้องแตะใหม่รอบหน้า
+  }
+
   function pause() {
     const t = Date.now();
     log('พัก');
+    setStaying(false);
     sensor.stop();
     setSession((s) => s && { ...s, activeMs: elapsed(s, t), resumedAt: null, track: pauseTrack(s.track, t) });
   }
@@ -261,6 +323,9 @@ export function RunScreen({
     const { startedAt, activeMs, track } = session;
     const { distance, lostMs } = track;
     const steps = Math.round(session.steps ?? 0);
+    const walked = Math.round(session.walked ?? 0);
+    // คนทำแอปใช้เทียบว่ากะระยะตรงลู่แค่ไหน เห็นเมื่อผู้ใช้กดส่งบันทึกมาเองเท่านั้น
+    log('ผลลู่วิ่ง', `${steps} ก้าว เป็นเดิน ${walked} · กะ ${Math.round(distance)} ม. บันทึก ${Math.round(meters)} ม.${treadmill?.step || treadmill?.walk ? ' · กะจากก้าวที่จำไว้' : ''}`);
     if (meters !== distance) saveTreadmill({ ...learnStride(meters, distance, steps, session.walked ?? 0, activeMs, lostMs, treadmill ?? {}), indoor: true }).catch(() => {});
     onFinish({ id: String(startedAt), startedAt, distance: meters, activeMs, lostMs, points: [], indoor: true, ...(steps > 0 && { steps }) });
   }
@@ -277,6 +342,9 @@ export function RunScreen({
   // รอบที่กู้กลับมาเริ่มจากกิโลที่ค้างไว้ จึงไม่ดีใจซ้ำ
   const [cheer, setCheer] = useState({ km, until: 0 });
   if (km !== cheer.km) setCheer({ km, until: now + 5000 });
+  useEffect(() => {
+    if (voice && cheer.until) chime(cheer.km > 10 ? 0 : cheer.km); // เกินสิบนับไม่ทัน
+  }, [cheer]); // ครั้งเดียวต่อกิโล เปิดเสียงทีหลังไม่ย้อนบอก
   const kmText = formatKm(distance);
   const steps = Math.round(session?.steps ?? 0);
   const stepping = running && cadence > 0 && now - session.track.seenAt < 3000;
@@ -304,6 +372,7 @@ export function RunScreen({
   let status = `${pet.name}กำลังดมหาสัญญาณ GPS ${mood.nose}`;
   if (notice === 'done') status = `ถึงแล้ว เก่งมาก${sound} ${mood.hi}`;
   else if (indoor === undefined || notice === 'discard') status = '';
+  else if (staying) status = running ? `${mood.hi} ยังวิ่งกันอยู่เลย จะจบรอบ แตะ "พัก" แล้วแตะ "จบการวิ่ง" นะ${sound}` : `${mood.hi} รอบนี้ยังไม่จบ แตะ "จบการวิ่ง" เก็บไว้ หรือ "ทิ้งรอบนี้" ก่อนออกนะ${sound}`;
   else if (denied && Platform.OS === 'web') status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เปิดที่ ${WHERE} แล้วกดโหลดใหม่`;
   else if (denied) status = `${mood.shock} แอปยังดูตำแหน่งไม่ได้ เลยวัดระยะให้ไม่ได้ ช่วยอนุญาตตำแหน่งให้แอปนี้ก่อนนะ${sound}`;
   else if (notice === 'empty')
@@ -314,12 +383,16 @@ export function RunScreen({
         : `ยังไม่ได้ออกก้าวเลย ${mood.laugh} จะวิ่งต่อหรือทิ้งรอบนี้ก็ได้`;
   else if (stale) status = `จะวิ่งรอบใหม่ แตะ "จบการวิ่ง" เก็บรอบเก่าก่อนนะ${sound}`;
   else if (coarse && (!running || silent))
-    status = `${mood.shock} เห็นแค่ตำแหน่งคร่าว ๆ เลยไม่นับระยะ เปิด "ตำแหน่งที่ตั้งจริง" ที่ ${Platform.OS === 'web' ? WHERE : 'การตั้งค่า'}`;
+    status = `${mood.shock} เห็นแค่ตำแหน่งคร่าว ๆ เลยไม่นับระยะ ${
+      device.system === 'android'
+        ? 'ให้ Chrome ใช้ตำแหน่งที่แน่นอน ที่การตั้งค่าของเครื่อง > แอป > Chrome > สิทธิ์ > ตำแหน่ง'
+        : `เปิด "ตำแหน่งที่ตั้งจริง" ที่ ${Platform.OS === 'web' ? WHERE : 'การตั้งค่า'}`
+    }`;
   else if (paused) status = `พักอยู่ ยังไม่นับ แตะ "วิ่งต่อ" ก่อนออกตัวนะ${sound}`;
   else if (indoor && !running)
-    status = `${chosen ? '' : `ครั้งก่อนวิ่งบนลู่ ถ้าวันนี้วิ่งข้างนอก แตะ "วิ่งข้างนอก" ก่อนนะ${sound}\n`}แตะ "เริ่มวิ่ง" แล้วถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้ ${mood.hi}\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`;
+    status = `${chosen ? '' : `ครั้งก่อนวิ่งบนลู่ ถ้าวันนี้วิ่งข้างนอก แตะ "วิ่งข้างนอก" ก่อนนะ${sound}\n`}แตะ "เริ่มวิ่ง" แล้วถือหรือใส่กระเป๋าไว้ ${pet.name}จะนับก้าวให้ ${mood.hi}${device.system === 'android' ? '' : `\nถ้าเครื่องถาม กดอนุญาตนะ${sound}`}`;
   else if (indoor && sensor.state === 'blocked')
-    status = `${mood.shock} ยังไม่ได้อนุญาต เลยนับก้าวไม่ได้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ\nอยากให้นับก้าว ปิดแอปแล้วเปิดใหม่`;
+    status = `${mood.shock} ยังไม่ได้อนุญาต เลยนับก้าวไม่ได้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ\nอยากให้นับก้าว ${SENSOR_HELP}`;
   else if (indoor && sensor.state === 'missing')
     status = `${mood.shock} เครื่องยังไม่ส่งแรงสั่นมาให้\nจับเวลาให้ก่อน จบแล้วพิมพ์ระยะจากลู่นะ${sound}`;
   else if (indoor) status = silent ? `${mood.shock} ไม่ได้ยินก้าวเลย วางบนลู่แล้วนับไม่ได้\nถือไว้หรือใส่กระเป๋าติดตัวนะ${sound}` : '';
@@ -335,12 +408,18 @@ export function RunScreen({
       : '';
   const lost = `${indoor ? 'ไม่ได้ยินก้าว' : 'สัญญาณหายไป'}รวม ${formatTime(lostMs)} ระยะอาจน้อยกว่าจริง`;
 
-  // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว เหลือที่ให้ข้อความสถานะ
-  const keepOn = (height >= 620 || running || (!session && !denied)) && (
+  // จอเตี้ยไม่เตือนตอนที่ยังไม่ได้นับระยะอยู่แล้ว และตอนมีเรื่องเสียง เหลือที่ให้ข้อความสถานะ ตัวเลขจะได้ไม่หด
+  const keepOn = (height >= 620 || (!voiceNote && (running || (!session && !denied)))) && (
     <Text style={[styles.keepOn, short && styles.statusShort]}>👀 เปิดหน้าจอค้างไว้นะ{sound} ล็อกจอแล้วจะไม่นับ{indoor ? 'ก้าว' : 'ระยะ'}</Text>
   );
   const full = unkept && notice !== 'done' && '💾 เก็บลงเครื่องไม่ได้ อย่าเพิ่งปิดแอปนะ';
-  const notes = [unfinished, status, full, lostMs > 0 && (outdoor ? distance > 0 && !coarse : steps > 0 && !silent) && lost].filter(Boolean).join('\n');
+  // เรื่องเสียงแทนได้แค่วิธีเริ่มบนลู่ ซึ่งยาวและยังไม่ได้วิ่ง ข้อความอื่นต้องเห็นเสมอ
+  const told = [unfinished, !(voiceNote && indoor && !session) && status, full, lostMs > 0 && (outdoor ? distance > 0 && !coarse : steps > 0 && !silent) && lost].filter(Boolean);
+  // จอเล็กที่มีเรื่องอื่นอยู่เหลือที่ให้เรื่องเสียงแค่บรรทัดแรก ไม่งั้นต้องเลื่อนถึงเห็นครบ
+  const heard = told.length && height < 620 ? voiceNote.split('\n')[0] : voiceNote;
+  const notes = [...told, notice !== 'done' && heard].filter(Boolean).join('\n');
+  // เบราว์เซอร์ไม่รู้ว่าชื่อปุ่มเป็นคำเดียว ตัดบรรทัดกลางชื่อ จึงกันไว้ทุกชื่อในเครื่องหมายคำพูด
+  const noteText = notes.split('"').map((part, i) => (i % 2 ? <Text key={i} numberOfLines={1}>{`"${part}"`}</Text> : part));
 
   if (notice === 'distance') return <DistanceQuestion meters={distance} steps={steps} onSave={finishIndoor} onBack={() => setNotice(null)} />;
 
@@ -384,12 +463,12 @@ export function RunScreen({
           <>
             <Smudges km={km} face={face} />
             <ScrollView style={styles.notes} alwaysBounceVertical={false}>
-              {notes !== '' && <Text style={[styles.status, styles.statusShort]}>{notes}</Text>}
+              {notes !== '' && <Text style={[styles.status, styles.statusShort]}>{noteText}</Text>}
               {keepOn}
             </ScrollView>
           </>
         ) : (
-          <Text style={styles.status}>{notes}</Text>
+          <Text style={styles.status}>{noteText}</Text>
         )}
         {/* ปุ่มหลักอยู่ที่เดิมทุกจังหวะ แตะเบิ้ลตอนพักจึงไม่ไปโดนปุ่มจบหรือทิ้ง */}
         <View style={[styles.side, short && styles.wrap]}>
@@ -436,6 +515,7 @@ export function RunScreen({
           ) : (
             <Button label={session ? 'วิ่งต่อ' : 'เริ่มวิ่ง'} emoji="🐾" onPress={go} disabled={!indoor && !granted} />
           )}
+          {canChime && notice !== 'done' && <SoundButton on={voice === true} onPress={switchVoice} />}
         </View>
       </View>
     </View>
@@ -465,6 +545,21 @@ function Place({ label, emoji, selected, onPress }: { label: string; emoji: stri
     >
       <Text style={styles.placeEmoji}>{emoji}</Text>
       <Text style={[styles.placeText, selected && { color: color.fur }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** อยู่ข้างปุ่มใหญ่ทุกจังหวะ คำใต้ลำโพงคือตอนนี้เป็นอย่างไร ชื่อปุ่มคือแตะแล้วเกิดอะไร */
+function SoundButton({ on, onPress }: { on: boolean; onPress(): void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={on ? 'ปิดเสียงบอกกิโล' : 'เปิดเสียงบอกกิโล'}
+      style={({ pressed }) => [styles.sound, !on && { backgroundColor: color.soot }, pressed && { opacity: 0.5 }]}
+    >
+      <Text style={styles.soundEmoji}>{on ? '🔊' : '🔇'}</Text>
+      <Text style={[styles.placeText, !on && { color: color.fur }]}>{on ? 'มีเสียง' : 'เงียบอยู่'}</Text>
     </Pressable>
   );
 }
@@ -569,12 +664,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   question: { flex: 1, fontFamily: font.textMed, fontSize: 16, lineHeight: 26, color: color.soot },
-  wrap: { flexWrap: 'wrap' },
+  wrap: { flexWrap: 'wrap', paddingHorizontal: 12 },
   questionShort: { flexBasis: '100%', textAlign: 'center' },
-  bottom: { flexDirection: 'row', height: 76, marginTop: 12, paddingHorizontal: 20 },
-  bottomShort: { height: 64, marginTop: 8 },
+  bottom: { flexDirection: 'row', gap: 12, height: 76, marginTop: 12, paddingHorizontal: 20 },
+  bottomShort: { gap: 8, height: 64, marginTop: 8, paddingHorizontal: 12 },
   places: { flex: 1, flexDirection: 'row', borderRadius: 20, backgroundColor: color.padSoft },
   place: { flex: 1, minHeight: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   placeEmoji: { fontSize: 15, lineHeight: 20 },
+  sound: { width: 60, borderRadius: 20, backgroundColor: color.padSoft, alignItems: 'center', justifyContent: 'center' },
+  soundEmoji: { fontSize: 24, lineHeight: 28 },
   placeText: { fontFamily: font.textBold, fontSize: 15, lineHeight: 24, color: color.soot },
 });

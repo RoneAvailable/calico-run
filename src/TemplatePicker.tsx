@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBack } from './back';
 import { cardDetails, type Show } from './cardDetails';
 import type { Cutout } from './cardStore';
 import { Chip, Chips } from './Chips';
@@ -18,7 +19,6 @@ import {
   nameProblem,
   ordered,
   rate,
-  ratingText,
   search,
   tidyName,
   unrate,
@@ -31,7 +31,8 @@ import {
 } from './library';
 import { log } from './log';
 import { mood, sound } from './pets';
-import type { Template } from './templates';
+import type { RecordKind } from './records';
+import { TEMPLATES, type Template } from './templates';
 import { color, font } from './theme';
 import type { Run } from './track';
 
@@ -41,9 +42,10 @@ export type Item = Named & { template: Template; mine?: Mine };
 const RING = 94; // กรอบรูปย่อรวมขอบ
 const ONLY_HERE = 'ดาวกับโน้ตอยู่ในเครื่องนี้เท่านั้น';
 
-const Thumb = memo(function Thumb({ item, run, when, show, temp, uri, cutouts, selected, left, fresh, rating, width = RING, onSelect }: {
+const Thumb = memo(function Thumb({ item, run, records, when, show, temp, uri, cutouts, selected, left, fresh, rating, width = RING, onSelect }: {
   item: Item;
   run: Run;
+  records: RecordKind[];
   when: string;
   show: Show;
   temp: string;
@@ -72,10 +74,12 @@ const Thumb = memo(function Thumb({ item, run, when, show, temp, uri, cutouts, s
         <View style={styles.card}>
           <template.Card
             run={run}
+            records={records}
             title=""
             place=""
-            {...cardDetails(when, mine?.show ?? show, temp)}
+            {...cardDetails(when, mine?.show ?? show, temp, run.period?.name)}
             layout={mine && { stickers: mine.stickers, cutouts }}
+            pictured={!!uri}
             photo={uri ? <Image source={{ uri }} style={styles.fill} /> : <View style={[styles.fill, { backgroundColor: color.pad }]} />}
             width={84}
             height={105}
@@ -113,7 +117,7 @@ type Props = {
   onRemove(): void;
   onReset(): void;
   onUndo(): void;
-  onSend(text: string): void;
+  onSend(): void;
   tell(note: { text: string }): void;
   changed: boolean; // ขยับอะไรไปจากแบบของฉันที่ใส่อยู่
   moved: boolean; // ชิ้นบนการ์ดไม่เหมือนแบบเดิม
@@ -123,6 +127,7 @@ type Props = {
   before: number; // ก่อนรอบนี้
   onRoute: boolean; // ระยะนี้ตรงกับที่ขบวนรถอยู่ จึงบอกเป็นสถานีได้
   run: Run;
+  records: RecordKind[];
   when: string;
   show: Show;
   temp: string;
@@ -131,7 +136,7 @@ type Props = {
 };
 
 /** เลือกแบบการ์ด ให้ดาว และจัดการแบบของฉัน */
-export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd, onUpdate, onRemove, onReset, onUndo, onSend, tell, changed, moved, undoable, blank, total, before, onRoute, run, when, show, temp, uri, cutouts }: Props) {
+export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd, onUpdate, onRemove, onReset, onUndo, onSend, tell, changed, moved, undoable, blank, total, before, onRoute, run, records, when, show, temp, uri, cutouts }: Props) {
   const has = (name: string) => inGroup(items, name, library).some(({ key }) => key === chosen.key);
   // การ์ดที่แต่งไว้แล้วต้องเห็นแบบที่ใช้อยู่ ส่วนการ์ดใหม่เปิดที่ชิปเดิมที่เคยแตะ
   const [wanted, setWanted] = useState(blank || has(library.group) ? library.group : ALL);
@@ -163,6 +168,7 @@ export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd
         key={item.key}
         item={item}
         run={run}
+        records={records}
         when={when}
         show={show}
         temp={temp}
@@ -170,7 +176,7 @@ export function TemplatePicker({ items, chosen, library, change, onChoose, onAdd
         cutouts={cutouts}
         selected={item.key === chosen.key}
         left={left(item)}
-        fresh={at > before && at <= before + run.distance}
+        fresh={!run.period && at > before && at <= before + run.distance}
         rating={library.ratings[item.key]}
         width={width}
         onSelect={onSelect}
@@ -293,7 +299,9 @@ function Actions({ item, items, rating, inSight, changed, moved, undoable, chang
     setProblem('');
   };
   function submit() {
-    const bad = nameProblem(name, items.filter((other) => ask === 'new' || other !== item).map((other) => other.name));
+    // แบบของการ์ดสรุปไม่อยู่ใน items ของรอบธรรมดา ชื่อก็ยังซ้ำไม่ได้
+    const others = [...TEMPLATES, ...items.filter((other) => ask === 'new' || other !== item)];
+    const bad = nameProblem(name, others.map((other) => other.name));
     if (bad) return setProblem(bad);
     setAsk(null);
     const kept = tidyName(name);
@@ -381,6 +389,7 @@ function Everything({ items, library, lockText, thumb, onChoose, onSend, onClose
   onClose(): void;
 }) {
   const insets = useSafeAreaInsets();
+  useBack(onClose);
   const { width, wide } = useLayout();
   const [words, setWords] = useState('');
   const [by, setBy] = useState<Order | null>(null);
@@ -428,7 +437,7 @@ function Everything({ items, library, lockText, thumb, onChoose, onSend, onClose
           {Object.keys(library.ratings).length > 0 && (
             <>
               <View style={styles.sorts}>
-                <Chip label="ส่งให้คนทำแอป 💌" selected={false} onPress={() => onSend(ratingText(items, library))} />
+                <Chip label="ส่งให้คนทำแอป 💌" selected={false} onPress={onSend} />
               </View>
               <Text style={styles.small}>แตะแล้วไปที่หน้าความคิดเห็น อ่านหรือแก้ข้อความก่อนส่งได้{sound}</Text>
             </>

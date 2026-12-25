@@ -17,6 +17,9 @@ export type Track = {
   lostMs: number; // เวลารวมที่สัญญาณขาดเกิน LOST_AFTER_MS
 };
 
+/** ยอดของทั้งเดือนหรือทั้งปี bars เป็นเมตรต่อวันหรือต่อเดือน far คือระยะของรอบที่ไกลสุด */
+export type Period = { span: 'month' | 'year'; key: string; name: string; bars: number[]; count: number; far: number };
+
 export type Run = {
   id: string;
   startedAt: number;
@@ -27,6 +30,7 @@ export type Run = {
   // มีเฉพาะรอบบนลู่วิ่ง points ว่าง และ steps ไม่มีเมื่อเครื่องนับก้าวไม่ได้
   indoor?: true;
   steps?: number;
+  period?: Period; // มีเฉพาะการ์ดสรุป (periodRun ใน report.ts) ไม่ใช่รอบจริง
 };
 
 const MAX_ACCURACY = 30; // เมตร
@@ -104,6 +108,10 @@ export function recentPace(points: Point[], now: number) {
   // จุดใหม่มาทุก MIN_STEP เมตร ระหว่างรอจุดถัดไปจึงวิ่งเพิ่มได้ไม่เกินนั้น ค่าหลังทำให้เพซช้าลงเมื่อหยุดยืน
   return Math.max((points[points.length - 1].t - from) / distance, (now - from) / (distance + MIN_STEP));
 }
+
+/** เมตรต่อวินาที ของสองจุดติดกันที่เร็วที่สุด ไม่นับข้ามช่วงพัก */
+export const topSpeed = (points: Point[]) =>
+  points.reduce((top, p, i) => (i === 0 || p.gap ? top : Math.max(top, (metersBetween(points[i - 1], p) * 1000) / (p.t - points[i - 1].t))), 0);
 
 /** พิกัดบนกรอบ width x height เหนืออยู่บน แยกเส้นตามช่วงที่กดพัก */
 export function routeShape(points: Point[], width: number, height: number, pad: number) {

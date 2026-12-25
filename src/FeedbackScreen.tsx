@@ -1,18 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import app from '../app.json';
 import { packRuns, unpackExtras, unpackOwn, unpackRuns, unpackTrip, type Extras, type Own } from './backup';
 import { localInput } from './cardDetails';
 import { changeLibrary, loadCutouts, loadLibrary, saveCutout } from './cardStore';
+import { describe, device, forDevice } from './device';
 import { download } from './download';
+import { allRead, askReplies, formBody, newestLines, REPLIES, sendForm, withReplies } from './feedback';
 import { COLUMN } from './layout';
 import { isFirstTrip, type Trip } from './journey';
 import { cutoutsOf, EMPTY, merge, MOST_MINE, type Library } from './library';
 import { clearLog, log, readLog, type Entry } from './log';
 import { MoodFace } from './MoodFace';
 import type { Stride } from './steps';
-import { freeRoom, holdRoom, loadFeedback, loadTreadmill, saveFeedback, saveTreadmill, type Feedback } from './store';
+import { changeFeedback, codeFor, forgetCode, freeRoom, holdRoom, loadFeedback, loadTreadmill, saveTreadmill, triedCode, type Feedback } from './store';
 import { EVERYONE, faceIn, keepPet, mood, ownPet, pet, PETS, READY, sound } from './pets';
 import { TEMPLATES } from './templates';
 import { color, font } from './theme';
@@ -30,6 +32,8 @@ const when = (t: number) =>
 
 const line = (e: Entry) => `${when(e.t)} ${e.event}${e.detail ? ` · ${e.detail.slice(0, 200)}` : ''}`;
 
+const from = `${app.expo.version} · ${Platform.OS === 'web' ? describe(device) : `iOS ${Platform.Version}`}`;
+
 function shareText(message: string, entries: Entry[]) {
   const date = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
   const lines = entries.slice(-60).map(line);
@@ -44,9 +48,16 @@ async function copy(text: string) {
 
 type Restore = (fresh: Run[]) => Promise<number>;
 
-export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBest, onTrip, onGuide }: {
+/** ส่งถึงไหนแล้ว App ถือไว้ให้ สลับแท็บระหว่างส่งแล้วกลับมาต้องเห็นต่อ และกดส่งซ้ำไม่ได้ */
+export type Post = { sending: boolean; note: string; sent: Feedback[] };
+export const NO_POST: Post = { sending: false, note: '', sent: [] };
+
+export function FeedbackScreen({ text, onText, post: { sending, note, sent }, onPost, onSent, runs, best, trip, onRestore, onBest, onTrip, onGuide }: {
   text: string;
   onText(text: string): void;
+  post: Post;
+  onPost: Dispatch<SetStateAction<Post>>;
+  onSent(message: string): void;
   runs: Run[];
   best: number;
   trip: Trip;
@@ -57,23 +68,61 @@ export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBe
 }) {
   const insets = useSafeAreaInsets();
   const [attach, setAttach] = useState(true);
-  const [note, setNote] = useState('');
-  const [sent, setSent] = useState<Feedback[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [logNote, setLogNote] = useState('');
   const busy = useRef(false);
   const message = text.trim();
+  const setNote = (note: string) => onPost((old) => ({ ...old, note }));
+  const setSending = (sending: boolean) => onPost((old) => ({ ...old, sending }));
 
   // อ่านไว้ก่อน เพราะ Safari ยอมให้แชร์เฉพาะตอนที่เพิ่งแตะปุ่ม จะรออ่านตอนกดส่งไม่ได้
   const refresh = () => readLog().then(setEntries);
   useEffect(() => {
     refresh();
-    loadFeedback().then(setSent, () => {});
+    loadFeedback().then((sent) => onPost((old) => ({ ...old, sent })), () => {});
+    return () => setNote(''); // อ่านแล้ว กลับมาครั้งหน้าไม่ต้องขอบคุณซ้ำ
   }, []);
 
+  /** จอเปลี่ยนตามเสมอ ถึงที่เก็บเต็มจนเขียนลงเครื่องไม่ได้ */
+  function changeSent(change: (old: Feedback[]) => Feedback[]) {
+    onPost((old) => ({ ...old, sent: change(old.sent) }));
+    return changeFeedback(change);
+  }
+
+  /** ออกจากเครื่องแล้ว ล้างช่องพิมพ์ก่อนเก็บสำเนา ที่เก็บเกือบเต็มจะได้มีที่ว่าง */
+  async function keep(letter: Feedback, thanks: string) {
+    onSent(letter.text);
+    setNote(thanks);
+    await forgetCode();
+    // กดส่งซ้ำหลังเน็ตช้า รหัสเดียวกันเก็บใบเดียว
+    await changeSent((old) => [letter, ...old.filter(({ code }) => !code || code !== letter.code)]).catch(() =>
+      setNote(`ส่งแล้ว แต่เก็บสำเนาไว้ในเครื่องไม่ได้ ${mood.cry}`),
+    );
+  }
+
   async function send() {
+    if (!message || busy.current) return;
+    busy.current = true;
+    setSending(true);
+    setNote('');
+    try {
+      const code = await codeFor(message);
+      const lines = attach ? newestLines((await readLog()).map(line)) : '';
+      await sendForm(formBody({ text: message, lines, from, code }));
+      log('ส่งความคิดเห็นแล้ว');
+      await keep({ t: Date.now(), text: message, code }, `ส่งแล้ว ขอบคุณนะ${sound} ${mood.love}${REPLIES && ' ถ้ามีคำตอบ จะขึ้นในประวัติความคิดเห็นข้างล่างนี้'}`);
+    } catch (error) {
+      log('ส่งความคิดเห็นไม่ได้', error);
+      setNote(`ยังส่งไม่ได้ ${mood.cry} เน็ตอาจหลุดหรือช้ามาก ข้อความยังอยู่ครบ กดส่งอีกครั้งได้เลย`);
+    } finally {
+      busy.current = false;
+      setSending(false);
+    }
+  }
+
+  async function share() {
     if (!message || busy.current) return;
     busy.current = true;
     setNote('');
@@ -95,15 +144,8 @@ export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBe
     } finally {
       busy.current = false;
     }
-    onText('');
-    setNote(`ส่งแล้ว ขอบคุณนะ${sound} ${mood.love}`);
-    try {
-      const list = [{ t: Date.now(), text: message }, ...(await loadFeedback())];
-      await saveFeedback(list);
-      setSent(list.slice(0, 50));
-    } catch {
-      setNote(`ส่งแล้ว แต่เก็บสำเนาไว้ในเครื่องไม่ได้ ${mood.cry}`);
-    }
+    const code = await triedCode(message); // ครั้งที่ส่งไม่รู้ผลอาจถึงแล้ว ถ้าตอบมาจะได้เห็น
+    await keep({ t: Date.now(), text: message, ...(code && { code, shared: true }) }, `ส่งแล้ว ขอบคุณนะ${sound} ${mood.love}`);
   }
 
   return (
@@ -127,6 +169,7 @@ export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBe
           onText(value);
           setNote('');
         }}
+        editable={!sending}
         multiline
         rows={Math.min(14, text.split('\n').length + 1)} // ข้อความเรื่องดาวยาวหลายบรรทัด ต้องอ่านได้ก่อนส่ง
         maxLength={10_000} // เท่าที่ LINE รับได้ ดาวกับโน้ตของทุกแบบรวมกันอาจยาว
@@ -152,13 +195,15 @@ export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBe
       </Pressable>
       <Pressable
         onPress={send}
-        disabled={!message}
+        disabled={!message || sending}
         accessibilityRole="button"
-        accessibilityLabel="ส่งความคิดเห็น"
-        style={({ pressed }) => [styles.send, (pressed || !message) && styles.dim]}
+        accessibilityLabel={sending ? 'กำลังส่ง' : 'ส่งความคิดเห็น'}
+        style={({ pressed }) => [styles.send, (pressed || !message || sending) && styles.dim]}
       >
-        <Text style={styles.sendText}>ส่งความคิดเห็น 💌</Text>
+        <Text style={styles.sendText}>{sending ? 'กำลังส่ง…' : 'ส่งความคิดเห็น 💌'}</Text>
       </Pressable>
+      <Text style={[styles.small, styles.told]}>ส่งถึงคนทำแอปผ่าน Google Form มีข้อความนี้ รุ่นแอป {attach ? 'ชนิดเครื่อง และบันทึกการทำงาน' : 'และชนิดเครื่อง'}</Text>
+      <Small label="ส่งทาง LINE หรือแอปอื่น" onPress={share} disabled={!message || sending} />
       {note !== '' && (
         <View style={[styles.said, styles.middle]}>
           <MoodFace face={faceIn(note)} style={styles.face} />
@@ -167,6 +212,8 @@ export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBe
           </Text>
         </View>
       )}
+
+      <Letters sent={sent} onChange={changeSent} />
 
       {Platform.OS === 'web' && <Backup runs={runs} best={best} trip={trip} onRestore={onRestore} onBest={onBest} onTrip={onTrip} />}
 
@@ -229,22 +276,94 @@ export function FeedbackScreen({ text, onText, runs, best, trip, onRestore, onBe
           ))}
         </View>
       )}
+    </ScrollView>
+  );
+}
 
-      {sent.length > 0 && (
-        <>
-          <Text style={[styles.heading, styles.sentHeading]} accessibilityRole="header">
-            จดหมายที่เคยส่ง 💌
-          </Text>
+/** ข้อความที่เคยส่งกับคำตอบ ถามหาคำตอบเมื่อเข้าแท็บนี้และเมื่อกางดู */
+function Letters({ sent, onChange }: { sent: Feedback[]; onChange(change: (old: Feedback[]) => Feedback[]): Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [box, setBox] = useState(''); // ประโยคเดียวบอกว่าคำตอบที่เห็นใหม่แค่ไหน
+  const busy = useRef(false);
+  const fresh = sent.filter((f) => f.unread).length;
+  const badge = fresh > 0 && !open;
+
+  async function ask() {
+    if (!REPLIES || busy.current) return;
+    busy.current = true;
+    try {
+      if (!(await loadFeedback()).some((f) => f.code)) return;
+      setBox(`${pet.name}กำลังไปดูคำตอบ…`);
+      const replies = await askReplies();
+      setBox('คำตอบที่เพิ่งเขียนอาจช้าราว 5 นาที');
+      await onChange((old) => withReplies(old, replies)).catch((error) => log('เก็บคำตอบไม่ได้', error));
+    } catch (error) {
+      log('ดึงคำตอบไม่ได้', error);
+      setBox('ตอนนี้ดึงคำตอบใหม่ไม่ได้ ที่เห็นคือเท่าที่รู้ล่าสุด');
+    } finally {
+      busy.current = false;
+    }
+  }
+  useEffect(() => {
+    ask();
+  }, []);
+
+  useEffect(() => {
+    // จดลงเครื่องว่าเห็นแล้ว แต่ป้าย "ใหม่" บนจอค้างไว้จนกว่าจะพับ จะได้หาเจอว่าใบไหน
+    if (open && fresh) changeFeedback(allRead).catch(() => {});
+  }, [open, sent]);
+
+  return (
+    <View>
+      <Pressable
+        onPress={() => {
+          if (open) onChange(allRead).catch(() => {});
+          else ask();
+          setOpen(!open);
+        }}
+        accessibilityRole="button"
+        aria-expanded={open}
+        style={({ pressed }) => [styles.section, pressed && styles.dim]}
+      >
+        {/* จอ 320 ใส่ทั้งอีโมจิกับป้ายแล้วตกบรรทัด */}
+        <Text style={[styles.heading, styles.flex]}>ประวัติความคิดเห็น{badge ? '' : ' 💌'}</Text>
+        {badge ? <Text style={styles.fresh}>คำตอบใหม่ {fresh}</Text> : <Text style={styles.small}>{open ? 'ซ่อน' : 'ดู'}</Text>}
+      </Pressable>
+      {open && (
+        <View>
+          {box !== '' && (
+            <Text style={styles.small} accessibilityLiveRegion="polite">
+              {box}
+            </Text>
+          )}
+          {!sent.length && <Text style={styles.small}>ยังไม่เคยส่งอะไรมา {pet.name}รออ่านอยู่นะ</Text>}
           {sent.map((f, i) => (
             <View key={sent.length - i} style={styles.item}>
               <Text style={styles.small}>{when(f.t)}</Text>
               <Text style={styles.body}>{f.text}</Text>
+              {f.reply ? (
+                <View style={styles.reply}>
+                  <View style={styles.replyHead}>
+                    <Text style={styles.strong}>คำตอบจากคนทำแอป</Text>
+                    {f.unread && <Text style={styles.fresh}>ใหม่</Text>}
+                  </View>
+                  <Text style={styles.body}>{f.reply}</Text>
+                </View>
+              ) : (
+                REPLIES !== '' && <Text style={styles.state}>{stateOf(f)}</Text>
+              )}
             </View>
           ))}
-        </>
+        </View>
       )}
-    </ScrollView>
+    </View>
   );
+}
+
+function stateOf({ code, reply, shared, lost }: Feedback) {
+  if (reply !== undefined) return `คนทำแอปได้รับแล้ว ยังไม่มีคำตอบ ${mood.rest}`;
+  if (!code || shared) return 'ส่งทางแอปอื่น คำตอบจึงไม่ขึ้นที่นี่';
+  return lost ? `ยังไม่เห็นในกล่องของคนทำแอป ${mood.cry} อาจไปไม่ถึง คัดลอกข้อความนี้ไปส่งใหม่ได้เลย` : 'ส่งแล้ว ยังไม่เห็นในกล่องของคนทำแอป รอสักครู่';
 }
 
 const PET_IDS = READY.map((p) => p.id);
@@ -324,11 +443,14 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
     setNote('');
     const now = Date.now();
     const file = new File([packRuns(runs, now, extras!, trip, { best, ...stride, pet: ownPet() ?? undefined })], `calico-run-backup-${localInput(now).slice(0, 10)}.json`, { type: 'application/json' });
+    const sheet = navigator.canShare?.({ files: [file] });
+    // Chrome ไม่ยอมแชร์ไฟล์ .json จึงดาวน์โหลดแทน ซึ่งบน Android ไม่ถามว่าจะเก็บที่ไหน
+    const kept = !sheet && device.system === 'android' ? 'ไฟล์อยู่ในโฟลเดอร์ดาวน์โหลดของเครื่อง ส่งขึ้น Google Drive ไว้ด้วย เครื่องหายจะได้ยังอยู่นะ' : 'เก็บไฟล์ไว้ในที่ที่หาเจอนะ';
     try {
-      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+      if (sheet) await navigator.share({ files: [file] });
       else download(file);
       log('สำรองรอบวิ่ง', `${runs.length} รอบ`);
-      setNote(`สำรองแล้ว ${runs.length} รอบ${mine ? ` กับแบบของฉัน ${mine} แบบ` : ''} ${mood.love} เก็บไฟล์ไว้ในที่ที่หาเจอนะ${lost ? ` · ${mood.shock} แต่แบบของฉันหรือรูปสติกเกอร์อ่านไม่ได้ ในไฟล์จึงไม่ครบ` : ''}`);
+      setNote(`สำรองแล้ว ${runs.length} รอบ${mine ? ` กับแบบของฉัน ${mine} แบบ` : ''} ${mood.love} ${kept}${lost ? ` · ${mood.shock} แต่แบบของฉันหรือรูปสติกเกอร์อ่านไม่ได้ ในไฟล์จึงไม่ครบ` : ''}`);
     } catch (error) {
       if ((error as Error)?.name === 'AbortError') return;
       log('สำรองรอบวิ่งไม่ได้', error);
@@ -359,7 +481,14 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
       <Text style={styles.heading} accessibilityRole="header">
         กันรอบวิ่งหาย 🛟
       </Text>
-      <Text style={styles.small}>ลบไอคอนแอปจากหน้าจอโฮมแล้วรอบวิ่งจะหายหมด สำรองเป็นไฟล์ไว้ ถึงหายก็กู้กลับมาได้{sound}</Text>
+      <Text style={styles.small}>
+        {forDevice({
+          ios: 'ลบไอคอนแอปจากหน้าจอโฮม',
+          iosChrome: 'ลบไอคอนแอปจากหน้าจอโฮม หรือลบข้อมูลการท่องเว็บใน Chrome ',
+          android: 'ลบข้อมูลการท่องเว็บใน Chrome ',
+        })}
+        แล้วรอบวิ่งจะหายหมด สำรองเป็นไฟล์ไว้ ถึงหายก็กู้กลับมาได้{sound}
+      </Text>
       <Text style={styles.small}>ในไฟล์มีเส้นทางที่วิ่ง เส้นทางรถไฟกับน้องที่เลือก ก้าวบนลู่ แบบของฉันพร้อมรูปสติกเกอร์ ดาว และโน้ต ส่งให้เฉพาะคนที่ไว้ใจ ส่วนรูปถ่ายและการ์ดที่แต่งไว้ไม่อยู่ในไฟล์</Text>
       <View style={[styles.actions, styles.backupActions]}>
         <Small label="สำรองรอบวิ่ง" emoji="📦" onPress={backup} disabled={!extras || !(runs.length || mine)} />
@@ -368,7 +497,8 @@ function Backup({ runs, best, trip, onRestore, onBest, onTrip }: { runs: Run[]; 
       <input
         ref={picker}
         type="file"
-        accept=".json,application/json"
+        // ไฟล์ที่ผ่าน LINE หรือ Drive มา Android อาจไม่รู้ว่าเป็น json แล้วทำเป็นสีเทากดไม่ได้ ไฟล์ผิดมี restore บอกเอง
+        accept={forDevice({ ios: '.json,application/json', android: '.json,application/json,text/plain,application/octet-stream' })}
         aria-label="ไฟล์สำรองรอบวิ่ง"
         style={{ display: 'none' }}
         onChange={(e) => {
@@ -444,6 +574,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  told: { marginVertical: 8 },
   sendText: { fontFamily: font.textBold, fontSize: 22, lineHeight: 34, color: color.soot },
   dim: { opacity: 0.5 },
   said: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -460,7 +591,6 @@ const styles = StyleSheet.create({
     borderTopColor: color.line,
   },
   heading: { fontFamily: font.textBold, fontSize: 20, lineHeight: 32, color: color.soot },
-  sentHeading: { marginTop: 24 },
   backup: { gap: 4, marginTop: 24, paddingTop: 12, borderTopWidth: 1, borderTopColor: color.line },
   backupActions: { marginTop: 4 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 },
@@ -474,5 +604,9 @@ const styles = StyleSheet.create({
   },
   darkButton: { backgroundColor: color.soot },
   darkText: { color: color.fur },
+  fresh: { paddingHorizontal: 10, borderRadius: 12, overflow: 'hidden', backgroundColor: color.ginger, fontFamily: font.textBold, fontSize: 14, lineHeight: 26, color: color.soot },
+  state: { fontFamily: font.textMed, fontSize: 14, lineHeight: 22, color: color.ash },
+  reply: { marginTop: 6, padding: 12, borderRadius: 14, backgroundColor: color.padSoft },
+  replyHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   item: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: color.line },
 });

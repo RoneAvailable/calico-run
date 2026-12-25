@@ -1,5 +1,5 @@
 import { totalOf } from './journey.ts';
-import type { Run } from './track.ts';
+import type { Period, Run } from './track.ts';
 
 export type Span = 'day' | 'month' | 'year';
 export type Bar = { key: string; start: number; label: string; name: string; distance: number; activeMs: number; runs: Run[] };
@@ -74,6 +74,26 @@ const sum = (list: { distance: number; activeMs: number }[]) => ({
   distance: totalOf(list),
   activeMs: list.reduce((ms, item) => ms + item.activeMs, 0),
 });
+
+/**
+ * ทั้งเดือนหรือทั้งปีที่มีเวลา at เป็นเหมือนรอบเดียว ให้หน้าการ์ดใช้ได้เลย
+ * ไม่ใช่รอบจริง ห้ามเก็บลงเครื่องหรือใส่รวมกับรอบอื่น · id เดิมเสมอ การ์ดที่แต่งไว้ของช่วงนี้จึงเปิดกลับมาได้
+ */
+export function periodRun(runs: Run[], span: Period['span'], at: number): Run {
+  const { title, bars, distance, activeMs, count } = report(runs, span === 'month' ? 'day' : 'month', at);
+  const start = new Date(bars[0].start);
+  const key = `${start.getFullYear()}${span === 'month' ? `-${String(start.getMonth() + 1).padStart(2, '0')}` : ''}`;
+  const far = bars.flatMap((bar) => bar.runs).reduce((most, run) => Math.max(most, run.distance), 0);
+  return {
+    id: `sum:${key}`,
+    startedAt: bars[0].start,
+    distance,
+    activeMs,
+    lostMs: 0,
+    points: [],
+    period: { span, key, name: title, bars: bars.map((bar) => bar.distance), count, far },
+  };
+}
 
 /** ยอดแกนกราฟ เป็นเมตร: 1, 2, 5, 10, 20, 50... กม. ที่ไม่ต่ำกว่าค่าที่ให้มา */
 export function axisTop(meters: number) {

@@ -5,7 +5,7 @@ import { motion } from './motion';
 import { pet } from './pets';
 import { petSticker } from './petStickers';
 import { Picture } from './Picture';
-import { lean, type Box, type Face, type Fact, type Spot, type Sticker } from './stickers';
+import { lean, MEDAL, type Box, type Face, type Fact, type Spot, type Sticker } from './stickers';
 
 const fact = (kind: Fact, x: number, y: number): Sticker => ({ id: kind, kind, on: true, x, y, size: 1, turn: 0 });
 
@@ -21,6 +21,7 @@ export const STICKERS: Sticker[] = [
   fact('date', 0.94, 0.91),
   fact('clock', 0.08, 0.32),
   fact('temp', 0.08, 0.405),
+  MEDAL, // ท้ายสุดเสมอ การ์ดที่เก็บไว้ก่อนมีตราได้ตรามาต่อท้าย จะได้ยังเหมือนการ์ดเปล่า
 ];
 
 export type Pasted = { stickers: Sticker[]; cutouts: Cutout[] };

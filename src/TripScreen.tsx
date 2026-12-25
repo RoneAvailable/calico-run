@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBack } from './back';
 import type { Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { mood } from './pets';
@@ -20,6 +21,7 @@ type Props = { trip: Trip; arrived: boolean; meters: number; onGo(trip: Trip): v
 /** เลือกจังหวัดต้นทางและปลายทางของขบวน */
 export function TripScreen({ trip, arrived, meters, onGo, onBack }: Props) {
   const insets = useSafeAreaInsets();
+  useBack(onBack);
   const { short, wide } = useLayout();
   // ถึงปลายทางแล้ว ขบวนจอดอยู่ที่นั่น จึงตั้งขากลับไว้ให้ก่อน
   const [pair, setPair] = useState(arrived ? { from: trip.to, to: trip.from } : { from: trip.from, to: trip.to });

@@ -2,7 +2,7 @@
 // แบบของแอปใช้ชื่อเป็น key แบบของฉันใช้ id เป็น key จึงเปลี่ยนชื่อได้โดยดาวไม่หาย
 import type { Cutout } from './cardStore.ts';
 import { readShow, SHOW, type Show } from './cardDetails.ts';
-import { FACTS, readStickers, type Sticker } from './stickers.ts';
+import { FACTS, MEDAL, readStickers, type Sticker } from './stickers.ts';
 
 /** หน้าตาของการ์ดแบบ "จัดเอง" ไม่มีรูปถ่ายและข้อความที่พิมพ์ จึงใช้กับรอบไหนก็ได้ */
 export type Layout = { stickers: Sticker[]; show: Show };
@@ -29,7 +29,7 @@ export const EMPTY: Library = { mine: [], ratings: {}, uses: {}, group: ALL };
 const MINE = 'mine:';
 const NO_NAME = 'แบบของฉัน';
 // แบบใหม่ที่ยังไม่อยู่ในนี้ได้หมวด "เรียบ" และค้นด้วยชื่อไทยได้อย่างเดียว
-const KINDS: { [name: string]: string | undefined } = { จัดเอง: 'สติกเกอร์', ตั๋วรถไฟ: 'รถไฟ', ป้ายสถานี: 'รถไฟ', หนังสือพิมพ์: 'รถไฟ', โปสการ์ด: 'รถไฟ' };
+const KINDS: { [name: string]: string | undefined } = { จัดเอง: 'สติกเกอร์', ตั๋วรถไฟ: 'รถไฟ', ป้ายสถานี: 'รถไฟ', หนังสือพิมพ์: 'รถไฟ', โปสการ์ด: 'รถไฟ', ปฏิทินรถไฟ: 'รถไฟ' };
 const ENGLISH: { [name: string]: string | undefined } = {
   จัดเอง: 'custom free sticker',
   สามสี: 'calico cat plain',
@@ -40,6 +40,7 @@ const ENGLISH: { [name: string]: string | undefined } = {
   ป้ายสถานี: 'train station sign',
   หนังสือพิมพ์: 'newspaper news train',
   โปสการ์ด: 'postcard train',
+  ปฏิทินรถไฟ: 'train calendar summary month year total',
 };
 
 export const isMine = (key: string) => key.startsWith(MINE);
@@ -110,7 +111,7 @@ export function sameLayout(a: Layout, b: Layout) {
   return flat(a) === flat(b);
 }
 
-const OFF = FACTS.map((kind): Sticker => ({ id: kind, kind, on: false, x: 0.5, y: 0.5, size: 1, turn: 0 }));
+const OFF = FACTS.map((kind): Sticker => (kind === 'medal' ? MEDAL : { id: kind, kind, on: false, x: 0.5, y: 0.5, size: 1, turn: 0 }));
 
 /** null คือเสียจนไม่เหลืออะไรให้ใช้ */
 export const readLayout = (old: any, pets: string[]): Layout | null =>

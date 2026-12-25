@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { axisTop, RECENT_DAYS, report, splitHistory, type Report, type Span } from './report.ts';
+import { axisTop, periodRun, RECENT_DAYS, report, splitHistory, type Report, type Span } from './report.ts';
 import type { Run } from './track.ts';
 
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -137,4 +137,48 @@ test('ประวัติ ครบ 30 วันพอดียังเป็
   assert.equal(new Set(older.map((g) => g.key)).size, 3);
   assert.deepEqual(splitHistory(runs, NOW, 0).recent.map((r) => r.distance), [300, 600]);
   assert.deepEqual(splitHistory([], NOW), { recent: [], older: [] });
+});
+
+test('การ์ดสรุปเดือน: ยอดตรงกับที่บวกเอง 23:59 วันสุดท้ายยังเป็นของเดือน เที่ยงคืนเป็นของเดือนถัดไป', () => {
+  const runs = [
+    run(at(2028, 2, 29, 23, 59), 7200, 2_400_000),
+    run(at(2028, 3, 1, 0, 0), 9999),
+    run(at(2028, 2, 1, 0, 0), 5230, 1_800_000),
+    { ...run(at(2028, 2, 14, 19), 3000, 1_200_000), indoor: true as const, steps: 4000 },
+    run(at(2028, 2, 14, 6), 2500, 900_000),
+    run(at(2028, 1, 31, 23, 59), 8888),
+    run(at(2027, 2, 14), 42_195),
+  ];
+  const before = structuredClone(runs);
+  const feb = periodRun(runs, 'month', at(2028, 2, 10));
+  assert.deepEqual(runs, before);
+  const { bars, ...rest } = feb.period!;
+  assert.deepEqual(rest, { span: 'month', key: '2028-02', name: 'กุมภาพันธ์ 2571', count: 4, far: 7200 });
+  assert.equal(bars.length, 29, 'ปีอธิกสุรทิน');
+  assert.deepEqual(bars.flatMap((meters, i) => (meters ? [[i + 1, meters]] : [])), [[1, 5230], [14, 5500], [29, 7200]]);
+  assert.deepEqual({ ...feb, period: 0 }, { id: 'sum:2028-02', startedAt: at(2028, 2, 1, 0), distance: 17_930, activeMs: 6_300_000, lostMs: 0, points: [], period: 0 });
+  assert.equal(periodRun(runs, 'month', at(2027, 2, 14)).period!.bars.length, 28);
+});
+
+test('การ์ดสรุปปี: สิบสองแท่ง ปี พ.ศ. ถูก และรอบไกลสุดคือรอบเดียว ไม่ใช่ยอดของเดือน', () => {
+  const runs = [
+    run(at(2026, 12, 31, 23, 59), 4000, 1000),
+    run(at(2026, 12, 1), 4000, 1000),
+    run(at(2026, 1, 1, 0, 0), 6000, 1000),
+    run(at(2025, 12, 31, 23, 59), 50_000),
+    run(at(2027, 1, 1, 0, 0), 60_000),
+  ];
+  const year = periodRun(runs, 'year', at(2026, 6, 1));
+  assert.deepEqual([year.id, year.distance, year.activeMs], ['sum:2026', 14_000, 3000]);
+  assert.deepEqual(year.period, { span: 'year', key: '2026', name: 'ปี 2569', bars: [6000, ...Array(10).fill(0), 8000], count: 3, far: 6000 });
+});
+
+test('การ์ดสรุปช่วงเดิมได้ id เดิมไม่ว่าเปิดจากรอบไหน คนละช่วงคนละ id และวิ่งเพิ่มแล้วยอดใหม่', () => {
+  const old = [run(at(2026, 12, 1, 0, 0), 1000), run(at(2026, 12, 31, 23, 59), 2000)];
+  const [a, b] = old.map((r) => periodRun(old, 'month', r.startedAt));
+  assert.deepEqual(a, b);
+  const more = periodRun([...old, run(NOW, 3500)], 'month', NOW);
+  assert.deepEqual([more.id, more.distance, more.period!.count, more.period!.far], [a.id, 6500, 3, 3500]);
+  const all = [at(2026, 1, 5), at(2026, 11, 5), at(2026, 12, 5), at(2025, 12, 5)].flatMap((t) => [periodRun(old, 'month', t).id, periodRun(old, 'year', t).id]);
+  assert.deepEqual([...new Set(all)].sort(), ['sum:2025', 'sum:2025-12', 'sum:2026', 'sum:2026-01', 'sum:2026-11', 'sum:2026-12']);
 });

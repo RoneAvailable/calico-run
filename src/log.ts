@@ -21,7 +21,7 @@ const keep = (next: Entry[]) => {
   return next;
 };
 
-/** จดเหตุการณ์ไว้อ่านย้อนหลัง อยู่ในเครื่องเท่านั้น ห้ามใส่พิกัด ชื่อสถานที่ หรือข้อความที่ผู้ใช้พิมพ์ */
+/** จดเหตุการณ์ไว้อ่านย้อนหลัง อยู่ในเครื่องจนกว่าผู้ใช้จะแนบส่งเอง ห้ามใส่พิกัด ชื่อสถานที่ ข้อความที่ผู้ใช้พิมพ์ รหัสหรือคำตอบของความคิดเห็น */
 export function log(event: string, detail: unknown = '') {
   const entry = { t: Date.now(), event, detail: detail instanceof Error ? `${detail.name}: ${detail.message}` : String(detail) };
   entries = entries.then((list) => keep([...list, entry].slice(-MAX)));

@@ -83,7 +83,7 @@ export async function saveDesign(id: string, design: Design) {
 }
 
 /** คิวที่ทำทีละอย่างตามลำดับที่สั่ง */
-function queue() {
+export function queue() {
   let last: Promise<unknown> = Promise.resolve();
   return <T,>(work: () => Promise<T>) => {
     const mine = last.then(work);

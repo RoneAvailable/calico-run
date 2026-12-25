@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { SHOW } from './cardDetails.ts';
 import * as lib from './library.ts';
 import type { Library, Mine } from './library.ts';
-import { FACTS, type Sticker } from './stickers.ts';
+import { FACTS, MEDAL, type Sticker } from './stickers.ts';
 
 const stickers = FACTS.map((kind): Sticker => ({ id: kind, x: 0.2, y: 0.3, size: 1, turn: 0, kind, on: kind !== 'pace' }));
 const mine = (id: string, name: string): Mine => ({ id: `mine:${id}`, name, stickers, show: SHOW });
@@ -120,4 +120,20 @@ test('รวมไฟล์สำรอง: ของในเครื่อง
 
 test('ข้อความที่ส่งให้คนทำแอปมีเฉพาะแบบที่ให้ดาว ดาวเยอะอยู่บน', () => {
   assert.equal(lib.ratingText(items, library), 'ดาวของแบบการ์ด ⭐\n★★★★★ Night Run (แบบของฉัน) · ชอบ\n★★★☆☆ สามสี\n★★★☆☆ เรียบ');
+});
+
+test('ปฏิทินรถไฟอยู่หมวดรถไฟ และค้นด้วยคำอังกฤษเจอ', () => {
+  const calendar = { key: 'ปฏิทินรถไฟ', name: 'ปฏิทินรถไฟ' };
+  const all = [calendar, ...items];
+  assert.equal(names(lib.inGroup(all, 'รถไฟ', library)), 'ปฏิทินรถไฟ,ตั๋วรถไฟ,ป้ายสถานี,หนังสือพิมพ์,โปสการ์ด');
+  for (const word of ['calendar', 'Summary', 'month', 'YEAR', 'ปฏิทิน']) assert.equal(names(lib.search(all, word)), 'ปฏิทินรถไฟ', word);
+});
+
+test('แบบของฉันที่เก็บไว้ก่อนมีตราสถิติ อ่านแล้วได้ตราที่เดิมเสมอ จึงไม่ดูเหมือนถูกแก้', () => {
+  const old = { ...mine('a', 'เก่า'), stickers: stickers.filter(({ kind }) => kind !== 'medal') };
+  const layout = lib.readLayout(JSON.parse(JSON.stringify(old)), [])!;
+  assert.deepEqual(layout.stickers, [...old.stickers, MEDAL]);
+  assert.ok(lib.sameLayout(layout, { stickers: [...old.stickers, MEDAL], show: SHOW }));
+  const off = { ...MEDAL, on: false, x: 0.7, turn: 30 } as Sticker;
+  assert.deepEqual(lib.readLayout({ stickers: [off, ...old.stickers], show: SHOW }, [])!.stickers[0], off, 'ปิดหรือย้ายไว้แล้วต้องอยู่อย่างนั้น');
 });

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { askTemp, cardDetails, cleanTemp, inline, localInput, weatherUrl, type Show } from './cardDetails.ts';
+import { askTemp, cardDetails, cleanTemp, inline, localInput, squeeze, weatherUrl, type Show } from './cardDetails.ts';
 import type { Run } from './track.ts';
 
 const NONE: Show = { day: false, month: false, year: false, clock: false, temp: false };
@@ -75,4 +75,14 @@ test('เลือกชั่วโมงที่ใกล้เวลาเ�
   await assert.rejects(ask, /คำตอบไม่มีอุณหภูมิ/);
   answer('', 500);
   await assert.rejects(ask, /HTTP 500/);
+});
+
+test('การ์ดสรุปบอกชื่อเดือนหรือปีเสมอ ไม่มีวันเดียว เวลา หรืออุณหภูมิ', () => {
+  const all: Show = { day: true, month: true, year: true, clock: true, temp: true };
+  for (const show of [all, NONE]) assert.deepEqual(cardDetails(at, show, '29', 'ธันวาคม 2569'), { date: 'ธันวาคม 2569', clock: '', temp: '' });
+});
+
+test('ตัวเลขของรอบเดียวไม่ถูกย่อ ยอดรวมที่ยาวย่อลงให้กว้างไม่เกินมาราธอนหนึ่งรอบ', () => {
+  for (const value of ['0.00', '42.19', '59:59', '4:05:06', '-:--']) assert.equal(squeeze(value), 1, value);
+  for (const [value, most] of [['100.25', 5], ['1234.56', 5], ['10:00:00', 7], ['123:45:06', 7]] as const) assert.ok(Math.abs(squeeze(value) * value.length - most) < 1e-9, value);
 });

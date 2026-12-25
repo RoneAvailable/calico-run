@@ -1,6 +1,8 @@
 import { memo, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
+import { squeeze } from './cardDetails';
+import { CornerMedal } from './Medal';
 import { motion } from './motion';
 import { Patch } from './Patches';
 import { pet } from './pets';
@@ -40,7 +42,7 @@ export function Stat({ label, value, unit, u }: { label: string; value: string; 
     <View style={{ width: 268 * u }}>
       <Ink size={28 * u} tint={color.ash}>{label}</Ink>
       <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 * u }}>
-        <Text allowFontScaling={false} style={{ fontFamily: font.num, fontSize: 86 * u, lineHeight: 82 * u, color: color.soot }}>
+        <Text allowFontScaling={false} style={{ fontFamily: font.num, fontSize: 86 * squeeze(value) * u, lineHeight: 82 * u, color: color.soot }}>
           {value}
         </Text>
         {unit && <Ink size={32 * u} face={font.textBold}>{unit}</Ink>}
@@ -59,8 +61,9 @@ export const Punches = memo(function Punches({ distance, u }: { distance: number
 });
 
 /** ตั๋วรถไฟกระดาษแข็งวางทับขอบล่างของรูป */
-export function TicketCard({ run, title, place, date, clock, temp, photo, width, height }: ComponentProps<Template['Card']>) {
+export function TicketCard({ run, title, place, date, clock, temp, photo, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
+  const km = formatKm(run.distance);
   const rows = (title ? 1 : 0) + (place ? 1 : 0) + (clock || temp ? 1 : 0);
   const tall = 572 + rows * ROW;
   const tear = tall - STUB;
@@ -74,6 +77,7 @@ export function TicketCard({ run, title, place, date, clock, temp, photo, width,
     <>
       <View {...motion('still')} style={[StyleSheet.absoluteFill, { backgroundColor: color.soot }]} />
       <View {...motion('photo')} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: top + 200 * u }}>{photo}</View>
+      <CornerMedal records={records} width={width} height={height} />
       <View {...motion('pop')} style={{ position: 'absolute', right: 76 * u, top: top - 222 * u }}>
         <Picture source={pet.face!} style={{ width: 350 * u, height: 350 * u }} />
       </View>
@@ -142,9 +146,9 @@ export function TicketCard({ run, title, place, date, clock, temp, photo, width,
           <Text
             {...motion('count')}
             allowFontScaling={false}
-            style={{ fontFamily: font.numItalic, fontSize: 232 * u, lineHeight: 200 * u, paddingRight: 14 * u, color: color.soot }}
+            style={{ fontFamily: font.numItalic, fontSize: 232 * squeeze(km) * u, lineHeight: 200 * u, paddingRight: 14 * u, color: color.soot }}
           >
-            {formatKm(run.distance)}
+            {km}
           </Text>
           <Ink size={58 * u} face={font.textBold}>กม.</Ink>
         </View>
@@ -166,7 +170,8 @@ export function TicketCard({ run, title, place, date, clock, temp, photo, width,
               <Path d="M122 72V80M143 54V62M167 54V62M188 72V80" stroke={color.ginger} strokeWidth={20} strokeLinecap="round" />
               <Path d="M155 76C170 76 183 88 183 98C183 109 168 107 155 107S127 109 127 98C127 88 140 76 155 76Z" fill={color.ginger} />
             </Svg>
-            <Ink size={Math.min(43, 560 / date.length) * u} face={font.textBold}>{date || 'ตรวจแล้ว'}</Ink>
+            {/* ชื่อเดือนเต็มของการ์ดสรุปไม่มีจุดแคบ ๆ อย่าง ธ.ค. จึงกว้างกว่าวันที่ที่มีจำนวนตัวเท่ากัน */}
+            <Ink size={Math.min(43, (run.period ? 460 : 560) / date.length) * u} face={font.textBold}>{date || 'ตรวจแล้ว'}</Ink>
           </View>
         </View>
       </View>

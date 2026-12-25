@@ -1,7 +1,9 @@
 import { memo, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { inline, letters } from './cardDetails';
+import { CalendarCard } from './CalendarCard';
+import { inline, letters, squeeze } from './cardDetails';
+import { CornerMedal, Medal } from './Medal';
 import { motion } from './motion';
 import { NewspaperCard } from './NewspaperCard';
 import { Patch } from './Patches';
@@ -9,6 +11,7 @@ import { pet } from './pets';
 import { Picture } from './Picture';
 import { Pin } from './Pin';
 import { PostcardCard } from './PostcardCard';
+import type { RecordKind } from './records';
 import { SignCard } from './SignCard';
 import { StickerLayer, type Hands, type Pasted } from './StickerLayer';
 import { color, font } from './theme';
@@ -26,8 +29,10 @@ type CardProps = {
   clock: string;
   temp: string;
   photo: ReactNode;
+  pictured: boolean; // ใส่รูปแล้ว ถ้ายัง photo เป็นพื้นสีเปล่า
   width: number;
   height: number;
+  records: RecordKind[]; // สถิติที่รอบนี้ทำลายและให้ติดตราไว้ ปกติว่าง
   layout?: Pasted;
   hands?: Hands;
 };
@@ -46,7 +51,8 @@ function describe(run: Run) {
 const bottomSpace = ({ width, height }: CardProps) => (height > width * 1.5 ? 150 : 56) * (width / 1080);
 
 // หน่วยแยกออกจากตัวเลข เพราะวิดีโอนับเลขระยะทางขึ้นโดยแก้ข้อความทั้งชิ้น
-function Num({ value, unit, size, tint, hero, count }: { value: string; unit?: string; size: number; tint: string; hero?: true; count?: true }) {
+function Num({ value, unit, size: full, tint, hero, count }: { value: string; unit?: string; size: number; tint: string; hero?: true; count?: true }) {
+  const size = full * squeeze(value);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
       <Text
@@ -133,6 +139,7 @@ function Calico(props: CardProps) {
     <>
       <View {...motion('photo')} style={StyleSheet.absoluteFill}>{photo}</View>
       <Smudges distance={run.distance} width={width} bottom={height - coat + 60 * u} />
+      <CornerMedal records={props.records} width={width} height={height} />
       <View {...motion('rise')} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: coat }}>
         <Svg width={width} height={coat} viewBox={`0 0 1080 ${coat / u}`} preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
           <Path d={COAT.white} fill={color.fur} />
@@ -176,6 +183,7 @@ function Polaroid(props: CardProps) {
       </View>
       <View {...motion('photo')} style={{ flex: 1 }}>{photo}</View>
       <Smudges distance={run.distance} width={width} bottom={height * 0.62} />
+      <CornerMedal records={props.records} width={width} height={height} />
       <View {...motion('fade')} style={{ paddingTop: 28 * u, paddingHorizontal: 12 * u }}>
         {title !== '' && <Thai bold size={50 * u} tint={color.soot}>{title}</Thai>}
         <Where place={place} size={40 * u} tint={color.soot} />
@@ -228,6 +236,8 @@ function RouteCard(props: CardProps) {
       <Smudges distance={run.distance} width={width} bottom={height * 0.62} />
       <View style={{ flex: 1 }}>
         <Route points={run.points} u={u} />
+        {/* เส้นทางกว้างถึงมุมบน มุมล่างซ้ายเหนือแถบดำว่างกว่า */}
+        <Medal records={props.records} u={u} style={{ left: 30 * u, bottom: 84 * u }} />
       </View>
       <View {...motion('rise')} style={{ backgroundColor: color.soot, paddingHorizontal: 60 * u, paddingBottom: bottomSpace(props) }}>
         <Svg width={width} height={92 * u} viewBox="0 0 1080 92" preserveAspectRatio="none" style={{ position: 'absolute', left: 0, top: -90 * u }}>
@@ -254,6 +264,7 @@ function Plain(props: CardProps) {
     <>
       <View {...motion('photo')} style={StyleSheet.absoluteFill}>{photo}</View>
       <Smudges distance={run.distance} width={width} bottom={height * 0.7} />
+      <CornerMedal records={props.records} width={width} height={height} />
       <View
         {...motion('rise')}
         style={{
@@ -298,7 +309,7 @@ function Label({ u, back, children }: { u: number; back: string; children: React
   );
 }
 
-function StickerCard({ run, title, place, date, clock, temp, photo, width, height, layout, hands }: CardProps) {
+function StickerCard({ run, title, place, date, clock, temp, photo, width, height, records, layout, hands }: CardProps) {
   const u = width / 1080;
   const s = describe(run);
   return (
@@ -356,7 +367,7 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
           ),
           date: date !== '' && (
             <Label u={u} back={color.pad}>
-              <Thai size={38 * u} tint={color.soot}>{date}</Thai>
+              <Thai size={(run.period ? 32 : 38) * u} tint={color.soot}>{date}</Thai>
             </Label>
           ),
           clock: clock !== '' && (
@@ -369,16 +380,18 @@ function StickerCard({ run, title, place, date, clock, temp, photo, width, heigh
               <Thai size={44 * u} tint={color.soot}>{temp}</Thai>
             </Label>
           ),
+          medal: records.length > 0 && <Medal records={records} u={u} />,
         }}
       />
     </>
   );
 }
 
-/** unlockAt คือระยะวิ่งรวมเป็นกิโลเมตร ตรงกับสถานีใน journey.ts */
-export type Template = { name: string; Card: ComponentType<CardProps>; stickers?: true; unlockAt?: number };
+/** unlockAt คือระยะวิ่งรวมเป็นกิโลเมตร ตรงกับสถานีใน journey.ts · period คือใช้ได้เฉพาะการ์ดสรุปเดือนหรือปี */
+export type Template = { name: string; Card: ComponentType<CardProps>; stickers?: true; unlockAt?: number; period?: true };
 
 export const TEMPLATES: Template[] = [
+  { period: true, name: 'ปฏิทินรถไฟ', Card: CalendarCard },
   { name: 'จัดเอง', Card: StickerCard, stickers: true },
   { name: 'สามสี', Card: Calico },
   { name: 'โพลารอยด์', Card: Polaroid },
@@ -389,5 +402,8 @@ export const TEMPLATES: Template[] = [
   { name: 'หนังสือพิมพ์', Card: NewspaperCard, unlockAt: 29.8 },
   { name: 'โปสการ์ด', Card: PostcardCard, unlockAt: 71.1 },
 ];
+
+/** แบบที่รอบนี้ใช้ได้ อันแรกคือแบบของการ์ดใบใหม่ */
+export const templatesFor = (run: Run) => TEMPLATES.filter(({ period }) => !period || run.period);
 
 export const UNLOCKS = TEMPLATES.flatMap(({ name, unlockAt }) => (unlockAt ? [{ km: unlockAt, name }] : []));

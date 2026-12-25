@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
+import { useBack } from './back';
 import { askTemp, cardDetails, cleanTemp, inline, localInput, SHOW, type Show } from './cardDetails';
 import {
   changeLibrary,
@@ -41,17 +42,20 @@ import {
   type Photo,
 } from './cardStore';
 import { Chip, Chips } from './Chips';
+import { device, forDevice } from './device';
 import { download } from './download';
 import { arrivedBy, isFirstTrip, totalOf, type Trip } from './journey';
 import { COLUMN, useLayout } from './layout';
-import { addMine, countUse, dropMine, editMine, EMPTY, newId, sameLayout, type Change, type Layout, type Library } from './library';
+import { addMine, countUse, dropMine, editMine, EMPTY, newId, ratingText, sameLayout, type Change, type Layout, type Library } from './library';
 import { Loading } from './Loading';
 import { log } from './log';
 import { loadFontsIn } from './offlineFiles';
+import { MoodFace } from './MoodFace';
 import { mood, pet, READY, sound } from './pets';
 import { petSticker } from './petStickers';
 import { Picture } from './Picture';
 import { nearbyPlaces, type Place } from './places';
+import { brokenBy, RECORD_NAMES, recordValue, type RecordKind } from './records';
 import { NO_BROWSER_GESTURES, pose, STICKERS, type Hands } from './StickerLayer';
 import {
   clamp,
@@ -74,18 +78,21 @@ import {
 } from './stickers';
 import { StickerTray } from './StickerTray';
 import { TemplatePicker, type Item } from './TemplatePicker';
-import { TEMPLATES, hasRoute } from './templates';
+import { hasRoute, TEMPLATES, templatesFor } from './templates';
 import { color, font } from './theme';
 import { formatKm, type Run } from './track';
 
-type Note = { text: string; settings?: true };
+type Note = { text: string; settings?: true; keep?(): void };
 type Kind = 'รูป' | 'วิดีโอ';
 
 const WEB = Platform.OS === 'web';
+const ANDROID = WEB && device.system === 'android';
 const OWN = TEMPLATES.find((t) => t.stickers)!; // แบบของฉันทุกอันวาดด้วยแบบนี้
 const PET_IDS = READY.map((p) => p.id);
 const CENTERED: Framing = { x: 0.5, y: 0.5, zoom: 1 };
 const CAN_PASTE = WEB && navigator.clipboard?.read !== undefined; // iOS ต้องเปิดผ่าน https
+// กดค้างบนรูปใน Chrome ของ Android คือเมนูบันทึกรูป ขึ้นมาแล้วชิ้นที่จับอยู่หลุดมือ
+const NO_HOLD_MENU = WEB && ({ onContextMenu: (event: Event) => event.preventDefault() } as object);
 const FILM_LIMIT = 60_000; // ms ปกติเสร็จใน 10-15 วินาที
 const FORMATS = [
   { name: 'สตอรี่', height: 1920, ratio: [9, 16] },
@@ -105,6 +112,7 @@ const DETAILS = [
   { name: 'clock', label: 'เวลาเริ่ม', piece: 'clock' },
   { name: 'temp', label: 'อุณหภูมิ', piece: 'temp' },
 ] as const;
+const NO_RECORDS: RecordKind[] = [];
 const FACT_LABELS: Record<Fact, string> = {
   route: 'เส้นทาง 🗺️',
   distance: 'ระยะทาง 🏁',
@@ -115,6 +123,7 @@ const FACT_LABELS: Record<Fact, string> = {
   date: 'วันที่ 📅',
   clock: 'เวลาเริ่ม 🕕',
   temp: 'อุณหภูมิ 🌡️',
+  medal: 'ตราสถิติ 🏅',
 };
 
 /** ขนาดรูปบนกรอบ และจุดกึ่งกลางที่ดันกลับเข้ามาแล้วไม่ให้เห็นขอบว่าง */
@@ -129,7 +138,7 @@ function fit(photo: Photo, box: Box, { x, y, zoom }: Framing) {
 }
 
 const blankCard = (run: Run): Design => ({
-  template: TEMPLATES[0].name,
+  template: templatesFor(run)[0].name,
   format: FORMATS[0].name,
   title: '',
   place: '',
@@ -209,11 +218,12 @@ function Tool({ label, emoji, onPress }: { label: string; emoji: string; onPress
   );
 }
 
-type Props = { run: Run; runs: Run[]; best: number; trip: Trip; onBack(): void; onFeedback(text: string): void };
+type Props = { run: Run; runs: Run[]; best: number; trip: Trip; from: string; onBack(): void; onFeedback(text: string): void };
 
 /** เปิดที่แต่งค้างไว้ของรอบนี้ขึ้นมาก่อน แล้วค่อยให้แต่งต่อ */
 export function CardScreen(props: Props) {
   const { run, runs } = props;
+  useBack(props.onBack, props.from === 'home' ? 1 : 2); // กลับไปรายงาน ยังถอยต่อไปหน้าแรกได้
   const [old, setOld] = useState<{ design: Design; photo: Photo | null; blank: boolean } | null>(null);
   const [cutouts, setCutouts] = useState<Cutout[]>([]);
   const [unread, setUnread] = useState(false); // เปิดกล่องรูปสติกเกอร์ไม่ได้ ในถาดจึงไม่ครบ
@@ -227,7 +237,7 @@ export function CardScreen(props: Props) {
     };
     Promise.all([loadDesign(run.id).catch(lost), loadPhoto(run.id).catch(lost), loadCutouts(), loadLibrary(PET_IDS).catch(lost)]).then(([text, photo, { cutouts, trouble }, library]) => {
       // แบบที่ล็อกก็รับ ก่อน 0.8.0 ลบรอบแล้วแบบที่ได้แล้วกลับไปล็อก การ์ดที่ทำไว้ต้องหน้าตาเดิม
-      const design = readDesign(text, blankCard(run), TEMPLATES.map((t) => t.name), FORMATS.map((f) => f.name), PET_IDS);
+      const design = readDesign(text, blankCard(run), templatesFor(run).map((t) => t.name), FORMATS.map((f) => f.name), PET_IDS);
       // รูปที่เอาออกจากถาดไปแล้วไม่ต้องค้างในการ์ด แต่ถ้ารอบนี้เปิดถาดไม่ได้ อย่าเพิ่งทิ้ง
       if (trouble) lost(trouble);
       else design.stickers = design.stickers.filter((s) => s.kind !== 'cutout' || cutouts.some((c) => c.id === s.cutout));
@@ -292,7 +302,8 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
   const [when, setWhen] = useState(old.when);
   const [temp, setTemp] = useState(old.temp);
   const [asking, setAsking] = useState(false);
-  const fileName = `${pet.id}-run-${start.slice(0, 10)}-${formatKm(run.distance)}km`;
+  const { period } = run; // มีเมื่อเป็นการ์ดสรุปเดือนหรือปี ไม่มีวันเดียว สภาพอากาศ หรือสถานีให้พูดถึง
+  const fileName = `${pet.id}-${period ? `${period.span}-${period.key}` : `run-${start.slice(0, 10)}`}-${formatKm(run.distance)}km`;
   const [photo, setPhoto] = useState(oldPhoto);
   const [framing, setFraming] = useState(old.framing);
   const [box, setBox] = useState<Box | null>(null);
@@ -349,6 +360,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
   const unsaved = useRef<Design | null>(null);
   useEffect(() => {
     setMade(null);
+    setNote((old) => (old?.keep ? null : old)); // ไฟล์ที่รอเก็บเป็นของก่อนแก้
     if (!edits.current++) return; // เพิ่งเปิด ยังไม่ได้แต่งอะไร
     unsaved.current = { template: template.name, format: format.name, title, place, stickers, show, when, temp, framing, mine, kept: kept.current };
     const timer = setTimeout(keep, SAVE_AFTER);
@@ -377,15 +389,18 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
   // ดูจากรอบที่วิ่งก่อนหน้า ป้าย "ใหม่" จึงอยู่กับรอบที่ปลดล็อกเสมอ ไม่ต้องจำเพิ่ม · รอบที่ลบไปแล้วถือว่าวิ่งก่อนรอบนี้
   const gone = best - totalOf(runs);
   const before = gone + totalOf(runs.filter((r) => r.startedAt < run.startedAt));
-  const arrived = arrivedBy(run, runs, trip);
+  const arrived = period ? undefined : arrivedBy(run, runs, trip);
 
-  const items = useMemo(
+  const broken = useMemo(() => brokenBy(run, runs), [run, runs]);
+
+  const every = useMemo(
     (): Item[] => [
       ...TEMPLATES.map((t) => ({ key: t.name, name: t.name, template: t })),
       ...library.mine.map((m) => ({ key: m.id, name: m.name, template: OWN, mine: m })),
     ],
     [library.mine],
   );
+  const items = useMemo(() => every.filter((item) => !item.template.period || period), [every]);
   const chosen = items.find(({ key }) => key === mine) ?? items.find(({ key }) => key === template.name)!;
   const changed = chosen.mine !== undefined && !sameLayout(chosen.mine, { stickers, show });
   // แบบของฉันยังจำรูปที่เอาออกจากถาดไปแล้ว บนการ์ดมองไม่เห็นและเอาออกเองไม่ได้ จึงไม่นับ
@@ -659,7 +674,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         if (type) return addCutout(URL.createObjectURL(await item.getType(type)));
       }
       return { text: `ยังไม่มีรูปที่คัดลอกไว้ ไปคัดลอกรูปมาก่อนนะ${sound}` };
-    }, 'วางรูปไม่ได้ ถ้ามีปุ่ม "วาง" ขึ้นมาให้แตะด้วย หรือใช้ปุ่มเพิ่มรูปแทน');
+    }, forDevice({ ios: 'วางรูปไม่ได้ ถ้ามีปุ่ม "วาง" ขึ้นมาให้แตะด้วย หรือใช้ปุ่มเพิ่มรูปแทน', android: 'วางรูปไม่ได้ ถ้าเครื่องถามให้กดอนุญาต หรือใช้ปุ่มเพิ่มรูปแทน' }));
 
   function dropCutout({ id }: Cutout) {
     setCutouts((all) => all.filter((c) => c.id !== id));
@@ -779,6 +794,23 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
       used(); // shortcut: iOS ไม่บอกว่ากดปิดแผ่นแชร์ จึงนับทุกครั้ง แก้เมื่อออกแอป iOS
     }, 'แชร์ไม่ได้ ลองกดบันทึกรูป แล้วแชร์จากแอปรูปภาพแทน');
 
+  function putDown(kind: Kind, file: File): Note {
+    download(file);
+    return { text: ANDROID ? `เก็บ${kind}ลงเครื่องแล้ว ${mood.love} อยู่ในโฟลเดอร์ดาวน์โหลด เปิดดูในแกลเลอรีหรือ Google Photos ได้เลย` : `ดาวน์โหลด${kind}แล้ว ${mood.love}` };
+  }
+
+  /** แผ่นแชร์ของ Android ไม่มีปุ่มบันทึกรูปเหมือน iPhone ปิดแผ่นแล้วจึงถามให้ */
+  const offerKeep = (kind: Kind, file: File, shared: boolean): Note | void =>
+    ANDROID
+      ? {
+          text: `เก็บ${kind}ไว้ในเครื่องด้วยไหม${sound}`,
+          keep: () => {
+            tell(putDown(kind, file));
+            if (!shared) used();
+          },
+        }
+      : undefined;
+
   const saveWeb = (kind: Kind, work: () => Promise<File>) =>
     attempt(kind, async () => {
       const version = edits.current;
@@ -787,16 +819,16 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
       if (!card.current) return; // กดกลับไประหว่างรอ
       setBusy('รอ');
       if (!navigator.canShare?.({ files: [file] })) {
-        download(file);
         used();
-        return { text: `ดาวน์โหลด${kind}แล้ว ${mood.love}` };
+        return putDown(kind, file);
       }
       try {
         await navigator.share({ files: [file] });
         used();
+        return offerKeep(kind, file, true);
       } catch (error) {
         const { name } = error as Error;
-        if (name === 'AbortError') return; // ผู้ใช้ปิดหน้าต่างแชร์เอง
+        if (name === 'AbortError') return offerKeep(kind, file, false); // ผู้ใช้ปิดหน้าต่างแชร์เอง
         // Safari เปิดหน้าต่างแชร์ให้เฉพาะตอนเพิ่งแตะ ถ้าทำไฟล์นานเกินต้องให้แตะใหม่
         if (name !== 'NotAllowedError' || ready) throw error;
         log('แชร์ต้องแตะอีกครั้ง', error);
@@ -822,7 +854,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
       if (id === selected) remeasured((n) => n + 1);
     },
   };
-  const details = cardDetails(when || start, show, temp);
+  const details = cardDetails(when || start, show, temp, period?.name);
   const empty: { [name: string]: boolean } = {
     route: !hasRoute(run),
     title: !title.trim(),
@@ -830,8 +862,11 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
     date: !details.date,
     clock: !details.clock,
     temp: !details.temp,
+    medal: !broken.length,
   };
   const pasted = (kind: Fact) => !empty[kind] && stickers.some((s) => s.kind === kind && 'on' in s && s.on);
+  const facts = FACTS.filter((kind) => !empty[kind] && (decorating || kind === 'medal')); // แบบอื่นวางของไว้ให้แล้ว เลือกได้แค่ตรา
+  const records = pasted('medal') ? broken : NO_RECORDS;
   seen.current = decorating ? stickers.filter((s) => ('on' in s ? pasted(s.kind) : s.kind === 'pet' || has(s.cutout))) : [];
   const picked = seen.current.find((s) => s.id === selected);
   const untouched = stickers.length === STICKERS.length && stickers.every((s, i) => s === STICKERS[i]);
@@ -853,7 +888,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         onAdd={addTemplate}
         onUpdate={updateTemplate}
         onRemove={removeTemplate}
-        onSend={onFeedback}
+        onSend={() => onFeedback(ratingText(every, library))}
         tell={tell}
         changed={changed}
         moved={moved}
@@ -865,6 +900,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         before={before}
         onRoute={isFirstTrip(trip) && gone < 1} // ทศนิยมบวกคนละลำดับอาจต่างกันนิดเดียว
         run={run}
+        records={records}
         when={when || start}
         show={(mine && kept.current['']?.show) || show} // แบบของแอปกลับไปใช้ค่านี้เมื่อถอดแบบของฉัน
         temp={temp}
@@ -872,11 +908,20 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         cutouts={cutouts}
       />
     ),
-    [items, library, choose, chosen.key, moved, aside, best, before, trip, when, temp, uri, cutouts],
+    [items, library, choose, chosen.key, moved, aside, best, before, trip, when, temp, uri, cutouts, records],
   );
-  const saved = <Text style={[styles.small, styles.tip]}>✅ เซฟรอบนี้แล้ว กลับมาทำรูปอีกกี่ใบก็ได้</Text>;
+  const saved = <Text style={[styles.small, styles.tip]}>{period ? '🗓️ วิ่งเพิ่มแล้วเปิดใบนี้อีก ตัวเลขนับใหม่ให้เอง' : '✅ เซฟรอบนี้แล้ว กลับมาทำรูปอีกกี่ใบก็ได้'}</Text>;
+  const cheer = broken.length > 0 && (
+    <View style={styles.cheer}>
+      <MoodFace face="happy" style={styles.cheerFace} />
+      <Text style={[styles.arrived, styles.cheerText, arrived && styles.tight]}>
+        🏅 ทำลายสถิติแล้ว{sound}
+        {'\n' + broken.map((kind) => `${RECORD_NAMES[kind]} ${Object.values(recordValue(kind, run)).join(' ')}`).join(arrived ? ' · ' : '\n')}
+      </Text>
+    </View>
+  );
   const arrival = arrived && (
-    <Text style={styles.arrived}>
+    <Text style={[styles.arrived, cheer && styles.tight]}>
       🎉 ขบวนรถด่วนถึงสถานี{arrived.name}แล้ว{sound}
       {arrived.name === trip.to && ' สุดเส้นทางแล้ว ไปเลือกเส้นใหม่กัน 🎫'}
     </Text>
@@ -918,8 +963,9 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         recording && { pointerEvents: 'none' },
       ]}
     >
+      {!beside && cheer}
       {!beside && arrival}
-      <View {...pan.panHandlers} style={[styles.preview, { width: previewWidth, height: previewHeight }, (photo || picked) && NO_BROWSER_GESTURES]}>
+      <View {...pan.panHandlers} {...NO_HOLD_MENU} style={[styles.preview, { width: previewWidth, height: previewHeight }, (photo || picked) && NO_BROWSER_GESTURES]}>
         <View style={{ width: cardWidth, height: cardHeight, transformOrigin: 'top left', transform: [{ scale: shrink }] }}>
           <View
             ref={card}
@@ -928,6 +974,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
           >
             <template.Card
               run={run}
+              records={records}
               title={title.trim()}
               place={place.trim()}
               {...details}
@@ -935,6 +982,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
               hands={hands}
               width={cardWidth}
               height={cardHeight}
+              pictured={photo !== null}
               photo={
                 <View
                   style={[styles.fill, { overflow: 'hidden', backgroundColor: color.pad }]}
@@ -968,10 +1016,11 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
           {/* อยู่นอกการ์ด จึงไม่มีทางติดไปในรูปหรือวิดีโอ */}
           {picked && <View style={[pose(picked, cardBox), boxes.current[picked.id], styles.frame, { borderWidth: 2 / shrink / picked.size, outlineWidth: 2 / shrink / picked.size }]} />}
         </View>
-        {!photo && !(decorating && (picked || !untouched)) && (
+        {/* ปฏิทินที่ตั้งชื่อยาวไม่เหลือที่ให้ปุ่มนี้ ยังใส่รูปได้จากปุ่มใต้การ์ด */}
+        {!photo && !(decorating && (picked || !untouched)) && !(template.period && title) && (
           // แบบจัดเองต้องเหลือที่ให้ลากสติกเกอร์ ปุ่มจึงเท่าตัวหนังสือ เริ่มจัดแล้วต้องหายไป ชิ้นที่ลากมาตรงนี้จะได้หยิบคืนได้
-          <Pressable accessibilityRole="button" accessibilityLabel="ใส่รูปของวันนี้" disabled={busy !== null} onPress={pickPhoto} style={decorating ? styles.hintSmall : styles.hint}>
-            <Text style={[styles.hintText, (short || width < 375) && styles.hintTight]}>{decorating ? 'ใส่รูป 📸' : 'แตะใส่รูปวันนี้ 📸'}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={period ? 'ใส่รูป' : 'ใส่รูปของวันนี้'} disabled={busy !== null} onPress={pickPhoto} style={decorating ? [styles.hintSmall, records.length > 0 && { top: '30%' }] : template.period ? styles.hintTop : styles.hint}>
+            <Text style={[styles.hintText, (short || width < 375) && styles.hintTight]}>{decorating ? 'ใส่รูป 📸' : period ? 'แตะใส่รูป 📸' : 'แตะใส่รูปวันนี้ 📸'}</Text>
           </Pressable>
         )}
         {recording && <canvas ref={stage} width={1080} height={format.height} style={{ position: 'absolute', width: '100%', height: '100%' }} />}
@@ -1016,7 +1065,7 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         keyboardDismissMode={WEB ? 'none' : 'on-drag'}
       >
         <View style={styles.top}>
-          {beside ? arrival : preview}
+          {beside ? <>{cheer}{arrival}</> : preview}
           {decorating && pasting && tray}
           <View style={[styles.row, decorating && { gap: 8 }]}>
             <Button look="soft" label="เลือกรูป" emoji="🖼️" onPress={pickPhoto} disabled={busy !== null} small={decorating} />
@@ -1026,18 +1075,18 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
           {picker}
         </View>
 
-        {decorating && (
+        {facts.length > 0 && (
           <View style={styles.group}>
             <Text style={[styles.label, styles.inset]}>แปะอะไรบ้าง 🐾</Text>
             <Chips>
-              {FACTS.filter((kind) => !empty[kind]).map((kind) => (
+              {facts.map((kind) => (
                 <Chip key={kind} label={FACT_LABELS[kind]} selected={pasted(kind)} onPress={() => showFact(kind, !pasted(kind))} />
               ))}
             </Chips>
           </View>
         )}
 
-        <Field label="ชื่อบนการ์ด" emoji="✏️" value={title} onChange={setTitle} placeholder="เช่น วิ่งเช้าวันอาทิตย์" />
+        <Field label="ชื่อบนการ์ด" emoji="✏️" value={title} onChange={setTitle} placeholder={period ? 'เช่น วิ่งครบตามที่ตั้งใจไว้' : 'เช่น วิ่งเช้าวันอาทิตย์'} />
 
         <View style={styles.group}>
           <Field label="สถานที่" emoji="📍" value={place} onChange={setPlace} placeholder="เช่น สวนลุมพินี" />
@@ -1055,72 +1104,74 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
           )}
         </View>
 
-        <View style={styles.group}>
-          <Text style={[styles.label, styles.inset]}>วันเวลาและอากาศ 📅</Text>
-          <Chips>
-            {DETAILS.map(({ name, label, piece }) => {
-              // ขึ้นตามที่เห็นบนการ์ดจริง ปิดสติกเกอร์ไปแล้วชิปนี้ก็ดับด้วย
-              const on = show[name] && !empty[piece] && (!decorating || pasted(piece));
-              return (
-                <Chip
-                  key={name}
-                  label={label}
-                  selected={on}
-                  onPress={() => (name === 'temp' && !/\d/.test(temp) ? tempField.current?.focus() : put(name, !on))}
+        {!period && (
+          <View style={styles.group}>
+            <Text style={[styles.label, styles.inset]}>วันเวลาและอากาศ 📅</Text>
+            <Chips>
+              {DETAILS.map(({ name, label, piece }) => {
+                // ขึ้นตามที่เห็นบนการ์ดจริง ปิดสติกเกอร์ไปแล้วชิปนี้ก็ดับด้วย
+                const on = show[name] && !empty[piece] && (!decorating || pasted(piece));
+                return (
+                  <Chip
+                    key={name}
+                    label={label}
+                    selected={on}
+                    onPress={() => (name === 'temp' && !/\d/.test(temp) ? tempField.current?.focus() : put(name, !on))}
+                  />
+                );
+              })}
+            </Chips>
+            <View style={styles.field}>
+              <Text style={styles.label}>วันและเวลาบนการ์ด 🕕</Text>
+              {WEB ? (
+                <input
+                  type="datetime-local"
+                  aria-label="วันและเวลาบนการ์ด"
+                  value={when}
+                  max="9999-12-31T23:59"
+                  onChange={(e) => retime(e.target.value)}
+                  // ระหว่างพิมพ์วันที่ยังไม่ครบค่าจะว่างชั่วคราว จึงเติมเวลาจริงกลับตอนออกจากช่อง
+                  onBlur={() => when || setWhen(start)}
+                  style={DATE_INPUT}
                 />
-              );
-            })}
-          </Chips>
-          <View style={styles.field}>
-            <Text style={styles.label}>วันและเวลาบนการ์ด 🕕</Text>
-            {WEB ? (
-              <input
-                type="datetime-local"
-                aria-label="วันและเวลาบนการ์ด"
-                value={when}
-                max="9999-12-31T23:59"
-                onChange={(e) => retime(e.target.value)}
-                // ระหว่างพิมพ์วันที่ยังไม่ครบค่าจะว่างชั่วคราว จึงเติมเวลาจริงกลับตอนออกจากช่อง
-                onBlur={() => when || setWhen(start)}
-                style={DATE_INPUT}
-              />
-            ) : (
-              // shortcut: บนเครื่องจริงดูได้อย่างเดียว ต้องลง datetimepicker เมื่อออกแอป iOS
-              <Text style={styles.small}>{inline(...Object.values(cardDetails(start, { ...SHOW, clock: true }, '')))}</Text>
-            )}
-            {when !== start && (
-              <Pressable accessibilityRole="button" accessibilityLabel="กลับเป็นเวลาจริง" onPress={() => setWhen(start)} style={styles.settings}>
-                <Text style={[styles.buttonText, { textDecorationLine: 'underline' }]}>กลับเป็นเวลาจริง ↩️</Text>
-              </Pressable>
-            )}
-          </View>
-          <View style={styles.field}>
-            <Text style={styles.label}>อุณหภูมิ °C 🌡️</Text>
-            <View style={styles.weather}>
-              <TextInput
-                ref={tempField}
-                accessibilityLabel="อุณหภูมิ °C"
-                value={temp}
-                onChangeText={typeTemp}
-                // แป้นตัวเลขล้วนของ iPhone ไม่มีเครื่องหมายลบ
-                keyboardType="numbers-and-punctuation"
-                placeholder="29"
-                placeholderTextColor={color.ash}
-                returnKeyType="done"
-                style={[styles.input, { width: 92 }]}
-              />
-              {run.points.length > 0 && <Button look="soft" label="ถามอากาศให้" emoji="🌡️" onPress={askWeather} disabled={locked} />}
-            </View>
-            {run.points.length > 0 && (
-              <>
-                <Text style={styles.small}>ส่งแค่ตำแหน่งคร่าว ๆ (ราว 10 กม.) กับวันที่บนการ์ดไปถาม Open-Meteo ตอนแตะเท่านั้น{sound}</Text>
-                <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://open-meteo.com/')} style={styles.credit}>
-                  <Text style={[styles.small, { textDecorationLine: 'underline' }]}>ข้อมูลอากาศจาก Open-Meteo.com (CC BY 4.0)</Text>
+              ) : (
+                // shortcut: บนเครื่องจริงดูได้อย่างเดียว ต้องลง datetimepicker เมื่อออกแอป iOS
+                <Text style={styles.small}>{inline(...Object.values(cardDetails(start, { ...SHOW, clock: true }, '')))}</Text>
+              )}
+              {when !== start && (
+                <Pressable accessibilityRole="button" accessibilityLabel="กลับเป็นเวลาจริง" onPress={() => setWhen(start)} style={styles.settings}>
+                  <Text style={[styles.buttonText, { textDecorationLine: 'underline' }]}>กลับเป็นเวลาจริง ↩️</Text>
                 </Pressable>
-              </>
-            )}
+              )}
+            </View>
+            <View style={styles.field}>
+              <Text style={styles.label}>อุณหภูมิ °C 🌡️</Text>
+              <View style={styles.weather}>
+                <TextInput
+                  ref={tempField}
+                  accessibilityLabel="อุณหภูมิ °C"
+                  value={temp}
+                  onChangeText={typeTemp}
+                  // แป้นตัวเลขล้วนของ iPhone ไม่มีเครื่องหมายลบ
+                  keyboardType="numbers-and-punctuation"
+                  placeholder="29"
+                  placeholderTextColor={color.ash}
+                  returnKeyType="done"
+                  style={[styles.input, { width: 92 }]}
+                />
+                {run.points.length > 0 && <Button look="soft" label="ถามอากาศให้" emoji="🌡️" onPress={askWeather} disabled={locked} />}
+              </View>
+              {run.points.length > 0 && (
+                <>
+                  <Text style={styles.small}>ส่งแค่ตำแหน่งคร่าว ๆ (ราว 10 กม.) กับวันที่บนการ์ดไปถาม Open-Meteo ตอนแตะเท่านั้น{sound}</Text>
+                  <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://open-meteo.com/')} style={styles.credit}>
+                    <Text style={[styles.small, { textDecorationLine: 'underline' }]}>ข้อมูลอากาศจาก Open-Meteo.com (CC BY 4.0)</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
           </View>
-        </View>
+        )}
 
         <View style={styles.group}>
           <Text style={[styles.label, styles.inset]}>ล้างการ์ดใบนี้ 🧽</Text>
@@ -1148,11 +1199,16 @@ function Editor({ run, runs, best, trip, onBack, onFeedback, old, oldPhoto, blan
         {asking && <Loading label={`${pet.name}กำลังถามอากาศ`} />}
         {making && <Loading label={recording ? `${pet.name}กำลังทำวิดีโอ เปิดหน้านี้ค้างไว้นะ` : `${pet.name}กำลังทำรูป`} />}
         {note && (
-          <View role="alert" style={[styles.note, styles.column]}>
+          <View role="alert" style={[styles.note, styles.column, note.keep && styles.noteRow]}>
             <Text style={styles.noteText}>{note.text}</Text>
             {note.settings && (
               <Pressable accessibilityRole="button" onPress={() => Linking.openSettings()} style={styles.settings}>
                 <Text style={[styles.buttonText, { textDecorationLine: 'underline' }]}>เปิดตั้งค่า</Text>
+              </Pressable>
+            )}
+            {note.keep && (
+              <Pressable accessibilityRole="button" accessibilityLabel="เก็บลงเครื่อง" onPress={note.keep} style={styles.settings}>
+                <Text style={[styles.buttonText, { textDecorationLine: 'underline' }]}>เก็บลงเครื่อง 💾</Text>
               </Pressable>
             )}
           </View>
@@ -1203,6 +1259,7 @@ const styles = StyleSheet.create({
   toolIcon: { fontSize: 18, lineHeight: 26 },
   toolName: { fontFamily: font.textBold, fontSize: 12, lineHeight: 20, color: color.soot },
   hint: { ...StyleSheet.absoluteFill, alignItems: 'center', paddingTop: '50%' },
+  hintTop: { ...StyleSheet.absoluteFill, alignItems: 'flex-start', padding: '2%' }, // กลางปฏิทินมีหน้าน้องกับคำพูด
   hintSmall: { position: 'absolute', top: '46%', left: '8%', minHeight: 44 }, // ช่องเดียวที่ไม่มีสติกเกอร์อยู่เลยตอนเปิดครบ
   hintText: {
     overflow: 'hidden',
@@ -1224,6 +1281,10 @@ const styles = StyleSheet.create({
   buttonText: { fontFamily: font.textBold, fontSize: 17, lineHeight: 27, color: color.soot },
   buttonSmall: { fontSize: 15 },
   arrived: { paddingHorizontal: 20, fontFamily: font.textBold, fontSize: 16, lineHeight: 26, textAlign: 'center', color: color.soot },
+  tight: { fontSize: 14, lineHeight: 22 }, // สองข่าวดีพร้อมกัน ยังต้องเหลือที่ให้การ์ดกับแถวแบบ
+  cheer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  cheerFace: { width: 72, height: 72, marginTop: -4, marginBottom: -12 }, // ใต้คางว่างกว่าเหนือหู
+  cheerText: { flexShrink: 1, paddingHorizontal: 4 },
   small: { fontFamily: font.textMed, fontSize: 14, lineHeight: 22, color: color.ash },
   tip: { paddingHorizontal: 20, textAlign: 'center' },
   group: { gap: 8 },
@@ -1244,6 +1305,7 @@ const styles = StyleSheet.create({
   weather: { flexDirection: 'row', gap: 12 },
   footer: { gap: 8, paddingVertical: 10, borderTopWidth: 1, borderColor: color.line, backgroundColor: color.fur },
   note: { paddingHorizontal: 20 },
+  noteRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12 }, // จอนอนเตี้ย ปุ่มขึ้นบรรทัดใหม่แล้วบังเครื่องมือหมด
   noteText: { fontFamily: font.textMed, fontSize: 15, lineHeight: 24, color: color.soot },
   settings: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
 });

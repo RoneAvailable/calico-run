@@ -3,7 +3,9 @@ import { Alert, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Te
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
 import app from '../app.json';
+import { useBack } from './back';
 import { historyRows, tickOf, togglePick, type Month } from './history';
+import { useInstall } from './install';
 import { totalOf } from './journey';
 import { COLUMN, useLayout } from './layout';
 import { Patch } from './Patches';
@@ -38,10 +40,9 @@ export function HomeScreen({
   const beside = !empty && !phone; // รอบที่ผ่านมาย้ายไปอยู่ขวา
   // จอเตี้ย แมวได้เฉพาะที่เหลือจากแถบเมนู ชื่อ และปุ่ม แนวนอนที่ยังไม่เคยวิ่งแมวอยู่ข้างชื่อ จึงไม่แย่งที่กัน
   const below = !empty ? 150 : short ? 0 : 300; // 300 เผื่อคำชวนสองบรรทัดบนจอแคบ และปุ่มคู่มือ
-  const cat = Math.min(
-    empty || !phone ? 280 : 200,
-    short ? width * 0.36 : Infinity,
-    (height - insets.top - insets.bottom - 91 - below) / 0.76,
+  const cat = Math.max(
+    58, // จอนอนที่แถบที่อยู่เว็บกินที่ไป ภาพสูง 44 พอให้นิ้วแตะ
+    Math.min(empty || !phone ? 280 : 200, short ? width * 0.36 : Infinity, (height - insets.top - insets.bottom - 91 - below) / 0.76),
   );
 
   // ป้ายเปลี่ยนน้องยื่นพ้นหน้าออกไปได้แค่ขอบคอลัมน์ที่น้องอยู่ จอแนวนอนที่ยังไม่เคยวิ่งมีปุ่มอยู่ข้าง ๆ จึงไม่ยื่น
@@ -51,6 +52,7 @@ export function HomeScreen({
   const history = useMemo(() => splitHistory(runs, Date.now()), [runs]);
   const [touched, setTouched] = useState<{ [month: string]: boolean }>({});
   const [picked, setPicked] = useState<Set<string> | null>(null); // null คือไม่ได้กำลังเลือกลบ
+  useBack(picked && (() => setPicked(null)));
   const toggle = useCallback((some: Run[]) => setPicked((old) => old && togglePick(old, some)), []);
 
   function askDelete() {
@@ -70,6 +72,18 @@ export function HomeScreen({
       { text: 'ลบ', style: 'destructive', onPress: remove },
     ]);
   }
+
+  const install = useInstall();
+  const guide = (
+    <Pressable
+      onPress={onGuide}
+      accessibilityRole="button"
+      accessibilityLabel="คู่มือ"
+      style={({ pressed }) => [styles.guide, short && styles.guideShort, pressed && styles.pressed]}
+    >
+      <Text style={short ? styles.guideText : styles.pill}>{short ? '📖\nคู่มือ' : '📖 คู่มือ'}</Text>
+    </Pressable>
+  );
 
   const hero = (
     <View style={[styles.hero, { paddingTop: insets.top + 12 }, short && empty && styles.heroRow]}>
@@ -106,15 +120,17 @@ export function HomeScreen({
           >
             <Text style={styles.startText}>เริ่มวิ่ง 🐾</Text>
           </Pressable>
-          {/* จอเตี้ยไม่มีที่ให้อีกบรรทัด คู่มือจึงอยู่ข้างปุ่ม */}
-          <Pressable
-            onPress={onGuide}
-            accessibilityRole="button"
-            accessibilityLabel="คู่มือ"
-            style={({ pressed }) => [styles.guide, short && styles.guideShort, pressed && styles.pressed]}
-          >
-            <Text style={short ? styles.guideText : styles.pill}>{short ? '📖\nคู่มือ' : '📖 คู่มือ'}</Text>
-          </Pressable>
+          {/* จอเตี้ยไม่มีที่ให้อีกบรรทัด คู่มือจึงอยู่ข้างปุ่ม ส่วนปุ่มติดตั้งไปอยู่ในคู่มือ */}
+          {short || !install ? (
+            guide
+          ) : (
+            <View style={styles.links}>
+              {guide}
+              <Pressable onPress={install} accessibilityRole="button" accessibilityLabel="ติดตั้งแอป" style={({ pressed }) => [styles.guide, pressed && styles.pressed]}>
+                <Text style={styles.pill}>📲 ติดตั้งแอป</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
     </View>
@@ -139,9 +155,12 @@ export function HomeScreen({
           <Patch index={2} size={34} />
         </View>
       )}
-      <View style={[styles.patch, { top: insets.top + (short ? 112 : 158), left: 22 }]}>
-        <Patch index={3} size={30} />
-      </View>
+      {/* จอเตี้ยกว่านี้ชื่อแอปเลื่อนขึ้นมาทับที่ของรอยนี้ */}
+      {height >= 320 && (
+        <View style={[styles.patch, { top: insets.top + (short ? 112 : 158), left: 22 }]}>
+          <Patch index={3} size={30} />
+        </View>
+      )}
     </>
   );
 
@@ -362,6 +381,7 @@ const styles = StyleSheet.create({
   number: { fontFamily: font.text, fontSize: 12, lineHeight: 18, color: color.ash },
   swap: {
     position: 'absolute',
+    maxWidth: 140, // น้องตัวเล็กกว่าป้ายได้ ป้ายห้ามโดนตัด
     overflow: 'hidden',
     paddingHorizontal: 10,
     borderRadius: 14,
@@ -391,6 +411,7 @@ const styles = StyleSheet.create({
   },
   startShort: { flex: 1, minHeight: 60 },
   startText: { fontFamily: font.textBold, fontSize: 28, lineHeight: 44, color: color.soot },
+  links: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
   guide: { alignSelf: 'center', minHeight: 44, justifyContent: 'center' },
   guideShort: { alignSelf: 'stretch', width: 60, borderRadius: 20, backgroundColor: color.padSoft },
   guideText: { fontFamily: font.textMed, fontSize: 14, lineHeight: 22, textAlign: 'center', color: color.soot },

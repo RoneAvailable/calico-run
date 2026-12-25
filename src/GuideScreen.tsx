@@ -2,9 +2,13 @@ import { useRef, type ReactNode } from 'react';
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
-import { GUIDE, type Section } from './guide';
+import { useBack } from './back';
+import { device } from './device';
+import { GUIDE } from './guide';
+import { useInstall } from './install';
 import { COLUMN, useLayout } from './layout';
 import { mood, pet, READY, sound } from './pets';
+import type { Tab } from './TabBar';
 import { color, font } from './theme';
 
 const MANUAL_PDF: string = ''; // ลิงก์ไฟล์คู่มือ PDF ใส่แล้วปุ่มดาวน์โหลดขึ้นเอง
@@ -15,7 +19,9 @@ const ART: { [id: string]: ReactNode } = {
   journey: <Rail />,
 };
 
-export function GuideScreen({ onBack }: { onBack(): void }) {
+export function GuideScreen({ from, onBack }: { from: Tab; onBack(): void }) {
+  useBack(onBack, from === 'home' ? 1 : 2); // กลับไปแท็บอื่น ยังถอยต่อไปหน้าแรกได้
+  const install = useInstall();
   const insets = useSafeAreaInsets();
   const { short } = useLayout();
   const scroll = useRef<ScrollViewInstance>(null);
@@ -67,11 +73,19 @@ export function GuideScreen({ onBack }: { onBack(): void }) {
           <View key={section.id} onLayout={(e) => (tops.current[section.id] = e.nativeEvent.layout.y)} style={styles.section}>
             <Text style={styles.heading} accessibilityRole="header">
               {section.title} {section.emoji}
+              {section.star && ' ⭐'}
             </Text>
             {ART[section.id]}
-            {section.lines.map((line, i) => (
-              <Step key={i} line={line} mark={section.steps ? i + 1 : null} />
-            ))}
+            {section.id === 'install' && install && (
+              <Pressable onPress={install} accessibilityRole="button" accessibilityLabel="ติดตั้งแอป" style={({ pressed }) => [styles.download, pressed && styles.pressed]}>
+                <Text style={styles.linkText}>ติดตั้งแอป 📲</Text>
+              </Pressable>
+            )}
+            {section.lines.map((line, i) => {
+              // ฟีเจอร์เด่นมีอีโมจิของตัวเอง ใช้แทนจุดหน้าข้อ
+              const [icon, text] = section.id === 'best' ? line.split(/ (.*)/) : [null, line];
+              return <Step key={i} line={text} mark={section.steps ? i + 1 : icon} />;
+            })}
           </View>
         ))}
         <Text style={styles.credit}>ผลิตโดยบ้านน้องปี๊ปปี๊ป</Text>
@@ -83,10 +97,10 @@ export function GuideScreen({ onBack }: { onBack(): void }) {
 // เบราว์เซอร์ไม่รู้จักคำนี้ ตัดบรรทัดกลางคำ อักขระกว้างศูนย์กันไว้
 const whole = (line: string) => line.replaceAll('สตอรี่', 'ส\u2060ตอ\u2060รี่');
 
-function Step({ line, mark }: { line: Section['lines'][number]; mark: number | null }) {
+function Step({ line, mark }: { line: string; mark: number | string | null }) {
   return (
     <View style={styles.step}>
-      {mark ? <Text style={styles.number}>{mark}</Text> : <View style={styles.dot} />}
+      {mark ? <Text style={typeof mark === 'number' ? styles.number : styles.mark}>{mark}</Text> : <View style={styles.dot} />}
       <Text style={[styles.body, styles.flex]}>
         {whole(line).split('"').map((part, i) => (i % 2 ? <Text key={i} style={styles.name}>{part}</Text> : part))}
       </Text>
@@ -96,15 +110,31 @@ function Step({ line, mark }: { line: Section['lines'][number]; mark: number | n
 
 const PEN = { fill: 'none', stroke: color.soot, strokeWidth: 3, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
-/** ปุ่มสามอันที่ต้องหาใน Safari */
+/** ปุ่มที่ต้องหาในเบราว์เซอร์ iPhone อยู่ในแผ่นแชร์ Android อยู่ในเมนูจุดสามจุด */
 function Install() {
+  const android = device.system === 'android';
   return (
-    <View style={styles.art} accessible accessibilityRole="image" accessibilityLabel="แตะปุ่มแชร์รูปสี่เหลี่ยมมีลูกศรชี้ขึ้น แล้วแตะเพิ่มไปยังหน้าจอโฮมรูปสี่เหลี่ยมมีเครื่องหมายบวก">
-      <Tile label="แชร์">
-        <Path d="M14 18H11V38H33V18H30M22 28V7M15 13L22 6L29 13" {...PEN} />
-      </Tile>
+    <View
+      style={styles.art}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={
+        android
+          ? 'แตะปุ่มจุดสามจุดเรียงตั้ง แล้วแตะติดตั้ง'
+          : 'แตะปุ่มแชร์รูปสี่เหลี่ยมมีลูกศรชี้ขึ้น แล้วแตะเพิ่มไปยังหน้าจอโฮมรูปสี่เหลี่ยมมีเครื่องหมายบวก'
+      }
+    >
+      {android ? (
+        <Tile label="จุดสามจุด">
+          <Path d="M22 10V10.1M22 22V22.1M22 34V34.1" {...PEN} strokeWidth={6} />
+        </Tile>
+      ) : (
+        <Tile label="แชร์">
+          <Path d="M14 18H11V38H33V18H30M22 28V7M15 13L22 6L29 13" {...PEN} />
+        </Tile>
+      )}
       <Next />
-      <Tile label="เพิ่มไปยังโฮม">
+      <Tile label={android ? 'ติดตั้ง' : 'เพิ่มไปยังโฮม'}>
         <Rect x={9} y={9} width={26} height={26} rx={7} {...PEN} />
         <Path d="M22 16V28M16 22H28" {...PEN} />
       </Tile>
@@ -207,6 +237,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: color.soot,
   },
+  mark: { width: 26, fontSize: 18, lineHeight: 26, textAlign: 'center' },
   dot: { width: 8, height: 8, marginTop: 9, marginHorizontal: 9, borderRadius: 4, backgroundColor: color.ginger },
   body: { fontFamily: font.text, fontSize: 16, lineHeight: 26, color: color.soot },
   name: { fontFamily: font.textBold },

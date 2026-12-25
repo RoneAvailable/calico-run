@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBack } from './back';
 import { COLUMN, useLayout } from './layout';
 import { choosePet, chosen, EVERYONE, mood, NOT_READY_FACE, PETS, READY, type Pet } from './pets';
 import { color, font } from './theme';
@@ -10,6 +11,7 @@ const GAP = 12;
 /** เลือกน้องที่จะวิ่งด้วย สีและหน้าทั้งแอปเปลี่ยนตาม */
 export function PetScreen({ onBack }: { onBack(): void }) {
   const insets = useSafeAreaInsets();
+  useBack(onBack);
   const [offline, setOffline] = useState(false);
   const pick = async (id: string) => setOffline(!(await choosePet(id)));
   const { width, wide } = useLayout();

@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
+import { useBack } from './back';
 import { pet } from './pets';
 import { color, font } from './theme';
 
@@ -13,6 +14,7 @@ export type Tab = (typeof TABS)[number]['name'];
 
 export function TabBar({ tab, onChange }: { tab: Tab; onChange(tab: Tab): void }) {
   const insets = useSafeAreaInsets();
+  useBack(tab !== 'home' && (() => onChange('home')));
   return (
     <View role="tablist" style={[styles.bar, { paddingBottom: insets.bottom + 4 }]}>
       {TABS.map(({ name, label, Icon }) => {

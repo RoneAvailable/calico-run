@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { inline, letters } from './cardDetails';
+import { inline, letters, squeeze } from './cardDetails';
+import { Medal } from './Medal';
 import { motion } from './motion';
 import { Name } from './NewspaperCard';
 import { pet, sound } from './pets';
@@ -46,7 +47,7 @@ function Stamp({ km, u }: { km: string; u: number }) {
         <Name size={27 * u} tint={color.soot}>{`ไปรษณีย์ ${pet.name}`}</Name>
         <Picture source={pet.face!} style={{ width: 236 * u, height: 236 * u, marginTop: -14 * u }} />
         <View style={{ position: 'absolute', bottom: 2 * u, flexDirection: 'row', alignItems: 'baseline', gap: 6 * u }}>
-          <Text {...motion('count')} allowFontScaling={false} style={{ fontFamily: font.num, fontSize: (km.length > 4 ? 98 : 118) * u, lineHeight: 100 * u, color: color.soot }}>
+          <Text {...motion('count')} allowFontScaling={false} style={{ fontFamily: font.num, fontSize: (km.length > 4 ? 98 * squeeze(km) : 118) * u, lineHeight: 100 * u, color: color.soot }}>
             {km}
           </Text>
           <Ink size={28 * u} face={font.textBold}>กม.</Ink>
@@ -56,8 +57,8 @@ function Stamp({ km, u }: { km: string; u: number }) {
   );
 }
 
-/** ตราประทับ พื้นขาวจาง ๆ ให้อ่านออกบนรูปทุกสี */
-function Postmark({ place, date, when, u }: { place: string; date: string; when: string; u: number }) {
+/** ตราประทับ พื้นขาวจาง ๆ ให้อ่านออกบนรูปทุกสี · wide คือชื่อเดือนเต็ม กว้างกว่าวันที่ย่อที่มีจำนวนตัวเท่ากัน */
+function Postmark({ place, date, when, wide, u }: { place: string; date: string; when: string; wide: boolean; u: number }) {
   const n = letters(place);
   return (
     <View {...motion('pop')} style={{ position: 'absolute', right: (EDGE + 40 + STAMP.width - 26) * u, top: (EDGE + 20) * u }}>
@@ -79,7 +80,7 @@ function Postmark({ place, date, when, u }: { place: string; date: string; when:
             {place}
           </Text>
         )}
-        {date !== '' && <Ink size={(place ? 32 : Math.min(46, 520 / letters(date))) * u} face={font.textBold}>{date}</Ink>}
+        {date !== '' && <Ink size={(place ? 32 : Math.min(46, (wide ? 450 : 520) / letters(date))) * u} face={font.textBold}>{date}</Ink>}
         {place + date === '' && <Ink size={56 * u} face={font.textBold}>ส่งแล้ว</Ink>}
       </View>
     </View>
@@ -87,7 +88,7 @@ function Postmark({ place, date, when, u }: { place: string; date: string; when:
 }
 
 /** ด้านรูปของโปสการ์ด น้องส่งมาจากที่ที่ไปวิ่ง */
-export function PostcardCard({ run, title, place, date, clock, temp, photo, width, height }: ComponentProps<Template['Card']>) {
+export function PostcardCard({ run, title, place, date, clock, temp, photo, records, width, height }: ComponentProps<Template['Card']>) {
   const u = width / 1080;
   const tall = height / u;
   // สตอรี่มีแถบของแอปทับขอบล่าง ตรงนั้นเหลือแต่กระดาษกับรอยเปรอะ
@@ -106,8 +107,10 @@ export function PostcardCard({ run, title, place, date, clock, temp, photo, widt
         <Rect x={STRIPE} y={STRIPE} width={1080 - 2 * STRIPE} height={tall - 2 * STRIPE} fill={color.fur} />
       </Svg>
       <View {...motion('photo')} style={{ position: 'absolute', left: EDGE * u, right: EDGE * u, top: EDGE * u, bottom: (foot + 142) * u }}>{photo}</View>
+      {/* ซ้ายของตราไปรษณีย์ สตอรี่เลื่อนลงให้พ้นแถบของแอป */}
+      <Medal records={records} u={u} style={{ left: 84 * u, top: (height > width * 1.5 ? 440 : 84) * u }} />
       <Stamp km={formatKm(run.distance)} u={u} />
-      <Postmark place={place} date={date} when={inline(clock, temp)} u={u} />
+      <Postmark place={place} date={date} when={inline(clock, temp)} wide={!!run.period} u={u} />
       <View {...motion('pop')} style={{ position: 'absolute', left: 36 * u, bottom: (foot + 158) * u, maxWidth: 960 * u }}>
         <View style={{ paddingLeft: 60 * u, paddingRight: 50 * u, paddingTop: 16 * u, paddingBottom: 24 * u, transform: [{ rotate: '-3deg' }] }}>
           <Svg width="100%" height="100%" viewBox="0 0 600 140" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>

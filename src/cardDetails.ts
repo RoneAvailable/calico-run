@@ -1,4 +1,4 @@
-const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const HOUR = 3_600_000;
 
 export type Show = Record<'day' | 'month' | 'year' | 'clock' | 'temp', boolean>;
@@ -10,8 +10,9 @@ export const readShow = (old: any, or: Show) =>
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** ข้อความบนการ์ด อันที่ปิดไว้หรือยังไม่มีค่าเป็น '' */
-export function cardDetails(when: string | number, show: Show, temp: string) {
+/** ข้อความบนการ์ด อันที่ปิดไว้หรือยังไม่มีค่าเป็น '' · period คือชื่อเดือนหรือปีของการ์ดสรุป ซึ่งไม่มีวันเดียวให้บอก */
+export function cardDetails(when: string | number, show: Show, temp: string, period?: string) {
+  if (period) return { date: period, clock: '', temp: '' };
   const d = new Date(when);
   // ไม่มีชื่อเดือนคั่น เลขลอย ๆ อ่านไม่ออกว่าเป็นวันหรือปี
   const [dayWord, yearWord] = show.month ? ['', ''] : ['วันที่ ', 'ปี '];
@@ -30,6 +31,9 @@ export function cardDetails(when: string | number, show: Show, temp: string) {
 
 // สระบนล่างกับวรรณยุกต์ซ้อนอยู่บนพยัญชนะ ไม่กินความกว้าง
 export const letters = (text: string) => text.replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length;
+
+/** ยอดทั้งเดือนหรือทั้งปี (1234.56 หรือ 123:45:06) ยาวกว่ารอบเดียว ย่อตัวเลขตามนี้แล้วกว้างเท่ามาราธอนหนึ่งรอบ */
+export const squeeze = (value: string) => Math.min(1, (value.includes(':') ? 7 : 5) / value.length);
 
 /** ต่อเป็นบรรทัดเดียว ข้ามอันที่ว่าง */
 export const inline = (...parts: string[]) => parts.filter(Boolean).join(' · ');
